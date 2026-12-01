@@ -144,3 +144,9 @@ Security vulnerabilities: please follow [SECURITY.md](SECURITY.md) — do not op
 <div align="center">
 <sub>Built for a cleaner Bhubaneswar 🇮🇳 · ଅମା ଓଡ଼ିଶା, ସ୍ୱଚ୍ଛ ଓଡ଼ିଶା</sub>
 </div>
+
+## December 2026 documentation notes
+
+One docs-only improvement per PR during December 2026:
+
+- [Map view component — operations handbook](docs/dec-2026-notes/001-map-view-component-operations-handbook.md) (2026-12-01)
