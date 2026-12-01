@@ -153,3 +153,4 @@ One docs-only improvement per PR during December 2026:
 - [Public reporting app — operations handbook](docs/dec-2026-notes/002-public-reporting-app-operations-handbook.md) (2026-12-01)
 - [Admin panel — operations handbook](docs/dec-2026-notes/003-admin-panel-operations-handbook.md) (2026-12-01)
 - [Error boundary — operations handbook](docs/dec-2026-notes/004-error-boundary-operations-handbook.md) (2026-12-01)
+- [Backend service layer — operations handbook](docs/dec-2026-notes/005-backend-service-layer-operations-handbook.md) (2026-12-01)
