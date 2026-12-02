@@ -15,3 +15,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-02: Add internationalisation service operations handbook note (Dec 2026 docs #009).
 - 2026-12-02: Add my reports tracking operations handbook note (Dec 2026 docs #010).
 - 2026-12-02: Add report image handling operations handbook note (Dec 2026 docs #011).
+- 2026-12-02: Add share flows operations handbook note (Dec 2026 docs #012).
