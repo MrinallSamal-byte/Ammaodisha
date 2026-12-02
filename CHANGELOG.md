@@ -16,3 +16,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-02: Add my reports tracking operations handbook note (Dec 2026 docs #010).
 - 2026-12-02: Add report image handling operations handbook note (Dec 2026 docs #011).
 - 2026-12-02: Add share flows operations handbook note (Dec 2026 docs #012).
+- 2026-12-02: Add app limits and constants operations handbook note (Dec 2026 docs #013).
