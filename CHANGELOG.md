@@ -24,3 +24,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-03: Add service worker and pwa cache operations handbook note (Dec 2026 docs #018).
 - 2026-12-03: Add pwa manifest operations handbook note (Dec 2026 docs #019).
 - 2026-12-03: Add playwright end-to-end tests operations handbook note (Dec 2026 docs #020).
+- 2026-12-03: Add map view component troubleshooting guide note (Dec 2026 docs #021).
