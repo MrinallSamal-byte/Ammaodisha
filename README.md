@@ -172,3 +172,4 @@ One docs-only improvement per PR during December 2026:
 - [Map view component — troubleshooting guide](docs/dec-2026-notes/021-map-view-component-troubleshooting-guide.md) (2026-12-03)
 - [Public reporting app — troubleshooting guide](docs/dec-2026-notes/022-public-reporting-app-troubleshooting-guide.md) (2026-12-03)
 - [Admin panel — troubleshooting guide](docs/dec-2026-notes/023-admin-panel-troubleshooting-guide.md) (2026-12-04)
+- [Error boundary — troubleshooting guide](docs/dec-2026-notes/024-error-boundary-troubleshooting-guide.md) (2026-12-04)
