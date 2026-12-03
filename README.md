@@ -166,3 +166,4 @@ One docs-only improvement per PR during December 2026:
 - [Supabase seeding scripts — operations handbook](docs/dec-2026-notes/015-supabase-seeding-scripts-operations-handbook.md) (2026-12-03)
 - [Supabase health check script — operations handbook](docs/dec-2026-notes/016-supabase-health-check-script-operations-handbook.md) (2026-12-03)
 - [Ward and boundary data — operations handbook](docs/dec-2026-notes/017-ward-and-boundary-data-operations-handbook.md) (2026-12-03)
+- [Service worker and PWA cache — operations handbook](docs/dec-2026-notes/018-service-worker-and-pwa-cache-operations-handbook.md) (2026-12-03)
