@@ -170,3 +170,4 @@ One docs-only improvement per PR during December 2026:
 - [PWA manifest — operations handbook](docs/dec-2026-notes/019-pwa-manifest-operations-handbook.md) (2026-12-03)
 - [Playwright end-to-end tests — operations handbook](docs/dec-2026-notes/020-playwright-end-to-end-tests-operations-handbook.md) (2026-12-03)
 - [Map view component — troubleshooting guide](docs/dec-2026-notes/021-map-view-component-troubleshooting-guide.md) (2026-12-03)
+- [Public reporting app — troubleshooting guide](docs/dec-2026-notes/022-public-reporting-app-troubleshooting-guide.md) (2026-12-03)
