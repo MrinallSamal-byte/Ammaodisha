@@ -20,3 +20,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-02: Add map markers and coverage operations handbook note (Dec 2026 docs #014).
 - 2026-12-03: Add supabase seeding scripts operations handbook note (Dec 2026 docs #015).
 - 2026-12-03: Add supabase health check script operations handbook note (Dec 2026 docs #016).
+- 2026-12-03: Add ward and boundary data operations handbook note (Dec 2026 docs #017).
