@@ -177,3 +177,4 @@ One docs-only improvement per PR during December 2026:
 - [Duplicate report detection — troubleshooting guide](docs/dec-2026-notes/026-duplicate-report-detection-troubleshooting-guide.md) (2026-12-04)
 - [Report escalation rules — troubleshooting guide](docs/dec-2026-notes/027-report-escalation-rules-troubleshooting-guide.md) (2026-12-04)
 - [Geolocation helpers — troubleshooting guide](docs/dec-2026-notes/028-geolocation-helpers-troubleshooting-guide.md) (2026-12-04)
+- [Internationalisation service — troubleshooting guide](docs/dec-2026-notes/029-internationalisation-service-troubleshooting-guide.md) (2026-12-04)
