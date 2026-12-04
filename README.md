@@ -175,3 +175,4 @@ One docs-only improvement per PR during December 2026:
 - [Error boundary — troubleshooting guide](docs/dec-2026-notes/024-error-boundary-troubleshooting-guide.md) (2026-12-04)
 - [Backend service layer — troubleshooting guide](docs/dec-2026-notes/025-backend-service-layer-troubleshooting-guide.md) (2026-12-04)
 - [Duplicate report detection — troubleshooting guide](docs/dec-2026-notes/026-duplicate-report-detection-troubleshooting-guide.md) (2026-12-04)
+- [Report escalation rules — troubleshooting guide](docs/dec-2026-notes/027-report-escalation-rules-troubleshooting-guide.md) (2026-12-04)
