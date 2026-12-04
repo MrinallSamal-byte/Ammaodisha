@@ -32,3 +32,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-04: Add duplicate report detection troubleshooting guide note (Dec 2026 docs #026).
 - 2026-12-04: Add report escalation rules troubleshooting guide note (Dec 2026 docs #027).
 - 2026-12-04: Add geolocation helpers troubleshooting guide note (Dec 2026 docs #028).
+- 2026-12-04: Add internationalisation service troubleshooting guide note (Dec 2026 docs #029).
