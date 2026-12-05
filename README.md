@@ -183,3 +183,4 @@ One docs-only improvement per PR during December 2026:
 - [Share flows — troubleshooting guide](docs/dec-2026-notes/032-share-flows-troubleshooting-guide.md) (2026-12-05)
 - [App limits and constants — troubleshooting guide](docs/dec-2026-notes/033-app-limits-and-constants-troubleshooting-guide.md) (2026-12-05)
 - [Map markers and coverage — troubleshooting guide](docs/dec-2026-notes/034-map-markers-and-coverage-troubleshooting-guide.md) (2026-12-05)
+- [Supabase seeding scripts — troubleshooting guide](docs/dec-2026-notes/035-supabase-seeding-scripts-troubleshooting-guide.md) (2026-12-05)
