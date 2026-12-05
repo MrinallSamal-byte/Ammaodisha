@@ -42,3 +42,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-05: Add supabase health check script troubleshooting guide note (Dec 2026 docs #036).
 - 2026-12-05: Add ward and boundary data troubleshooting guide note (Dec 2026 docs #037).
 - 2026-12-05: Add service worker and pwa cache troubleshooting guide note (Dec 2026 docs #038).
+- 2026-12-05: Add pwa manifest troubleshooting guide note (Dec 2026 docs #039).
