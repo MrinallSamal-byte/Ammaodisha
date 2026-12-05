@@ -181,3 +181,4 @@ One docs-only improvement per PR during December 2026:
 - [My Reports tracking — troubleshooting guide](docs/dec-2026-notes/030-my-reports-tracking-troubleshooting-guide.md) (2026-12-04)
 - [Report image handling — troubleshooting guide](docs/dec-2026-notes/031-report-image-handling-troubleshooting-guide.md) (2026-12-05)
 - [Share flows — troubleshooting guide](docs/dec-2026-notes/032-share-flows-troubleshooting-guide.md) (2026-12-05)
+- [App limits and constants — troubleshooting guide](docs/dec-2026-notes/033-app-limits-and-constants-troubleshooting-guide.md) (2026-12-05)
