@@ -40,3 +40,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-05: Add map markers and coverage troubleshooting guide note (Dec 2026 docs #034).
 - 2026-12-05: Add supabase seeding scripts troubleshooting guide note (Dec 2026 docs #035).
 - 2026-12-05: Add supabase health check script troubleshooting guide note (Dec 2026 docs #036).
+- 2026-12-05: Add ward and boundary data troubleshooting guide note (Dec 2026 docs #037).
