@@ -185,3 +185,4 @@ One docs-only improvement per PR during December 2026:
 - [Map markers and coverage — troubleshooting guide](docs/dec-2026-notes/034-map-markers-and-coverage-troubleshooting-guide.md) (2026-12-05)
 - [Supabase seeding scripts — troubleshooting guide](docs/dec-2026-notes/035-supabase-seeding-scripts-troubleshooting-guide.md) (2026-12-05)
 - [Supabase health check script — troubleshooting guide](docs/dec-2026-notes/036-supabase-health-check-script-troubleshooting-guide.md) (2026-12-05)
+- [Ward and boundary data — troubleshooting guide](docs/dec-2026-notes/037-ward-and-boundary-data-troubleshooting-guide.md) (2026-12-05)
