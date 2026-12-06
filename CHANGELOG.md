@@ -45,3 +45,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-05: Add pwa manifest troubleshooting guide note (Dec 2026 docs #039).
 - 2026-12-06: Add playwright end-to-end tests troubleshooting guide note (Dec 2026 docs #040).
 - 2026-12-06: Add map view component accessibility checklist note (Dec 2026 docs #041).
+- 2026-12-06: Add public reporting app accessibility checklist note (Dec 2026 docs #042).
