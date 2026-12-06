@@ -189,3 +189,4 @@ One docs-only improvement per PR during December 2026:
 - [Service worker and PWA cache — troubleshooting guide](docs/dec-2026-notes/038-service-worker-and-pwa-cache-troubleshooting-guide.md) (2026-12-05)
 - [PWA manifest — troubleshooting guide](docs/dec-2026-notes/039-pwa-manifest-troubleshooting-guide.md) (2026-12-05)
 - [Playwright end-to-end tests — troubleshooting guide](docs/dec-2026-notes/040-playwright-end-to-end-tests-troubleshooting-guide.md) (2026-12-06)
+- [Map view component — accessibility checklist](docs/dec-2026-notes/041-map-view-component-accessibility-checklist.md) (2026-12-06)
