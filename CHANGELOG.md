@@ -47,3 +47,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-06: Add map view component accessibility checklist note (Dec 2026 docs #041).
 - 2026-12-06: Add public reporting app accessibility checklist note (Dec 2026 docs #042).
 - 2026-12-06: Add admin panel accessibility checklist note (Dec 2026 docs #043).
+- 2026-12-06: Add error boundary accessibility checklist note (Dec 2026 docs #044).
