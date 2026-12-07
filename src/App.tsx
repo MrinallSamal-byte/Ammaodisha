@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { PublicApp } from "./components/PublicApp";
 import { backend } from "./services/backend";
+import { t, useLang } from "./services/i18n";
+import { loadSnapshot, saveSnapshot } from "./services/snapshot";
 import type { CivicData, RealtimeConnectionStatus } from "./types/domain";
 
 interface RouteHistoryState {
@@ -34,7 +36,9 @@ export default function App() {
   const [routeState, setRouteState] = useState<RouteHistoryState>(() => (window.history.state ?? {}) as RouteHistoryState);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [connStatus, setConnStatus] = useState<RealtimeConnectionStatus>("live");
+  const [showingSaved, setShowingSaved] = useState(false);
   const isAdmin = path === "/admin";
+  useLang();
 
   // Skip the civic-data fetch entirely when on the admin route — the admin panel
   // has its own data loading and does not depend on CivicData.
@@ -49,25 +53,45 @@ export default function App() {
         if (cancelled) return;
         setData(nextData);
         setLastRefreshedAt(new Date().toISOString());
+        void saveSnapshot(nextData);
       })
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to load civic data."));
+      .catch(async (caught) => {
+        const snapshot = await loadSnapshot();
+        if (cancelled) return;
+        if (snapshot) {
+          setData(snapshot.data);
+          setLastRefreshedAt(snapshot.savedAt);
+          setShowingSaved(true);
+          return;
+        }
+        setError(caught instanceof Error ? caught.message : "Unable to load civic data.");
+      });
 
     // Subscribe to DB changes so admin approve/reject decisions and cleanup
     // approvals are reflected on the public map without a manual refresh.
-    const unsubscribe = backend.subscribeToChanges(() => {
+    const refresh = () => {
       if (cancelled) return;
       backend
         .fetchReports()
         .then((nextReports) => {
           if (cancelled) return;
-          setData((prev) => (prev ? { ...prev, reports: nextReports } : prev));
+          setData((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, reports: nextReports };
+            void saveSnapshot(next);
+            return next;
+          });
           setLastRefreshedAt(new Date().toISOString());
+          setShowingSaved(false);
         })
         .catch(() => { /* silent — stale data is better than a crash */ });
-    }, setConnStatus);
+    };
+    const unsubscribe = backend.subscribeToChanges(refresh, setConnStatus);
+    window.addEventListener("online", refresh);
 
     return () => {
       cancelled = true;
+      window.removeEventListener("online", refresh);
       unsubscribe();
     };
   }, [isAdmin]);
@@ -97,7 +121,7 @@ export default function App() {
         fallback={
           <main className="loading-state">
             <img src="/logo.png" alt="Amma Odisha" />
-            <p>Loading admin panel…</p>
+            <p>{t("app.loadingAdmin")}</p>
           </main>
         }
       >
@@ -110,9 +134,9 @@ export default function App() {
     return (
       <main className="loading-state">
         <img src="/logo.png" alt="Amma Odisha" />
-        <h1>Couldn’t load the map</h1>
-        <p>Check your connection and try again.<br /><small>{error}</small></p>
-        <button onClick={() => location.reload()}>Reload</button>
+        <h1>{t("app.loadErrorTitle")}</h1>
+        <p>{t("app.loadErrorBody")}<br /><small>{error}</small></p>
+        <button onClick={() => location.reload()}>{t("app.reload")}</button>
       </main>
     );
   }
@@ -121,7 +145,7 @@ export default function App() {
     return (
       <main className="loading-state">
         <img src="/logo.png" alt="Amma Odisha" />
-        <p>Loading Bhubaneswar ward data…</p>
+        <p role="status">{t("app.loading")}</p>
         <span className="loading-progress" aria-hidden="true" />
         <div className="loading-skeleton-list" aria-hidden="true">
           <span />
@@ -138,7 +162,11 @@ export default function App() {
       connectionStatus={connStatus}
       data={data}
       lastRefreshedAt={lastRefreshedAt}
-      onSuccessfulRefresh={() => setLastRefreshedAt(new Date().toISOString())}
+      showingSavedData={showingSaved}
+      onSuccessfulRefresh={() => {
+        setLastRefreshedAt(new Date().toISOString());
+        setShowingSaved(false);
+      }}
       routeSelection={routeSelection}
       routeState={routeState}
       onDataChange={setData}

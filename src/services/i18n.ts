@@ -10,6 +10,14 @@ const en: Dictionary = {
   "app.name": "Amma Odisha",
   appTagline: "Report garbage. Hold your ward accountable.",
 
+  "app.loading": "Loading Bhubaneswar ward data…",
+  "app.loadingAdmin": "Loading admin panel…",
+  "app.loadErrorTitle": "Couldn’t load the map",
+  "app.loadErrorBody": "Check your connection and try again.",
+  "app.reload": "Reload",
+  "offline.savedTitle": "Showing saved reports",
+  "offline.savedBody": "Could not reach the server. Last updated {time}.",
+
   "nav.map": "Map",
   "nav.list": "List",
   "nav.nearMe": "Near Me",
@@ -510,6 +518,14 @@ const en: Dictionary = {
 const or: Dictionary = {
   "app.name": "Amma Odisha",
   appTagline: "ଆବର୍ଜନା ରିପୋର୍ଟ କରନ୍ତୁ। ନିଜ ୱାର୍ଡ ପାଇଁ ଜବାବଦେହୀ ମାଗନ୍ତୁ।",
+
+  "app.loading": "ଭୁବନେଶ୍ୱର ୱାର୍ଡ ତଥ୍ୟ ଲୋଡ୍ ହେଉଛି…",
+  "app.loadingAdmin": "ଆଡମିନ୍ ପ୍ୟାନେଲ୍ ଲୋଡ୍ ହେଉଛି…",
+  "app.loadErrorTitle": "ନକ୍ସା ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ",
+  "app.loadErrorBody": "ଆପଣଙ୍କ ସଂଯୋଗ ଯାଞ୍ଚ କରି ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।",
+  "app.reload": "ପୁଣି ଲୋଡ୍ କରନ୍ତୁ",
+  "offline.savedTitle": "ସଂରକ୍ଷିତ ରିପୋର୍ଟ ଦେଖାଯାଉଛି",
+  "offline.savedBody": "ସର୍ଭର ସହ ସଂଯୋଗ ହୋଇପାରିଲା ନାହିଁ। ଶେଷ ଅପଡେଟ୍ {time}।",
 
   "nav.map": "ନକ୍ସା",
   "nav.list": "ତାଲିକା",

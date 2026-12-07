@@ -121,10 +121,10 @@ function hasSupabaseConfig() {
   return Boolean(supabaseUrl && supabaseAnonKey);
 }
 
+/** Only "the view does not exist" counts; any other failure is a real outage. */
 function isMissingPublicReportSurface(error: unknown) {
   const code = (error as { code?: string }).code;
-  const message = error instanceof Error ? error.message : String((error as { message?: string }).message ?? error);
-  return code === "42P01" || message.includes(PUBLIC_REPORTS_VIEW);
+  return code === "42P01" || code === "PGRST205";
 }
 
 function isMissingSchemaColumn(error: unknown, column: string) {
@@ -1107,8 +1107,10 @@ class SupabaseBackend extends LocalBackend {
     if (!IS_STAGING) query = query.eq("is_test", false);
     const supabaseResult = await query;
     const supabaseReports = (supabaseResult.data ?? []) as unknown as GarbageReport[];
+    // Never substitute the bundled demo reports for real ones on an outage: they
+    // would be shown to the public as genuine complaints.
     if (supabaseResult.error && !isMissingPublicReportSurface(supabaseResult.error)) {
-      console.warn("Supabase report fetch error, using local data:", supabaseResult.error);
+      throw new Error(`Could not load reports: ${supabaseResult.error.message}`);
     }
 
     // Only merge upvote counts for Supabase reports (local seed data already has counts).
@@ -1122,8 +1124,8 @@ class SupabaseBackend extends LocalBackend {
       }
     }
 
-    // Use Supabase reports as source of truth if the query succeeded without error.
-    // Otherwise, fallback to merging local seed data.
+    // Supabase is the source of truth. The seed data is only used on a project
+    // that has no public report view yet.
     let merged: GarbageReport[];
     if (!supabaseResult.error) {
       merged = withCounts
@@ -1151,8 +1153,7 @@ class SupabaseBackend extends LocalBackend {
       .maybeSingle();
     if (error) {
       if (isMissingPublicReportSurface(error)) return this.fallback.fetchReportById(id);
-      console.warn("Supabase report detail fetch error, using local data:", error);
-      return this.fallback.fetchReportById(id);
+      throw new Error(`Could not load the report: ${error.message}`);
     }
     if (!data) {
       return null;

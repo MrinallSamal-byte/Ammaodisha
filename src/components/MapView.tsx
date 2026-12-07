@@ -16,6 +16,7 @@ interface MapViewProps {
   focusWardNumber: number | null;
   focusRequestId: number;
   onMapReady?: () => void;
+  onOpenList?: () => void;
   totalReportCount?: number;
 }
 
@@ -184,6 +185,7 @@ export function MapView({
   focusWardNumber,
   focusRequestId,
   onMapReady,
+  onOpenList,
   totalReportCount
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -576,7 +578,8 @@ export function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || focusWardNumber == null) return;
+    // `mapReady` is a dependency so a ward deep link still zooms once the map loads.
+    if (!map || !mapReady || focusWardNumber == null) return;
 
     const feature = wardBoundaries.features.find(
       (item) => Number(item.properties?.ward_number) === focusWardNumber
@@ -597,7 +600,7 @@ export function MapView({
           : { top: 36, right: 56, bottom: 220, left: 56 }
       }
     );
-  }, [focusWardNumber, focusRequestId, wardBoundaries]);
+  }, [focusWardNumber, focusRequestId, mapReady, wardBoundaries]);
 
   function handleMapRetry() {
     setMapLoadError(false);
@@ -613,6 +616,7 @@ export function MapView({
           <div className="map-loading-pill">
             {t("map.loadFailed")}
             <button type="button" onClick={handleMapRetry}>{t("action.retry")}</button>
+            {onOpenList && <button type="button" onClick={onOpenList}>{t("action.openList")}</button>}
           </div>
         </div>
       )}

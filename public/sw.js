@@ -1,8 +1,31 @@
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE_NAME = "ao-static-" + VERSION;
 const BYPASS_PATTERN = /(\/api\.|supabase|functions|chrome-extension)/i;
+const SHELL_URL = "/index.html";
+const SHELL_EXTRAS = ["/manifest.json", "/logo.png", "/Favicon.svg", "/bmc-boundary.json", "/bbsr-political-mapping.json"];
 
-self.addEventListener("install", () => {
+// Cache everything needed to start offline: the HTML, its entry assets, and the
+// lazy chunks (map), which are only named inside the entry script.
+async function precacheShell() {
+  const cache = await caches.open(CACHE_NAME);
+  const response = await fetch(SHELL_URL, { cache: "reload" });
+  if (!response.ok) return;
+  const html = await response.clone().text();
+  await cache.put(SHELL_URL, response);
+
+  const urls = new Set(SHELL_EXTRAS);
+  for (const [, url] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+    urls.add(url);
+    if (!url.endsWith(".js")) continue;
+    const script = await fetch(url);
+    if (!script.ok) continue;
+    for (const [asset] of (await script.text()).matchAll(/assets\/[\w.-]+\.(?:js|css)/g)) urls.add("/" + asset);
+  }
+  await Promise.allSettled([...urls].map((url) => cache.add(url)));
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(precacheShell().catch(() => undefined));
   self.skipWaiting();
 });
 
@@ -23,11 +46,16 @@ function isCacheableResponse(response) {
 }
 
 async function networkFirstNavigation(request) {
+  const cache = await caches.open(CACHE_NAME);
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    // Every app route serves the same HTML, so keep the offline shell current.
+    if (isCacheableResponse(response) && (response.headers.get("content-type") ?? "").includes("text/html")) {
+      await cache.put(SHELL_URL, response.clone()).catch(() => undefined);
+    }
+    return response;
   } catch {
-    const cache = await caches.open(CACHE_NAME);
-    return (await cache.match("/index.html")) ?? Response.error();
+    return (await cache.match(SHELL_URL)) ?? Response.error();
   }
 }
 

@@ -51,6 +51,7 @@ import type {
   Ward,
   WasteCategory
 } from "../types/domain";
+import { MapBoundary } from "./MapBoundary";
 
 const MapView = lazy(async () => ({ default: (await import("./MapView")).MapView }));
 const FOCUSABLE_SELECTOR =
@@ -126,6 +127,8 @@ interface PublicAppProps {
   data: CivicData;
   lastRefreshedAt?: string | null;
   onSuccessfulRefresh?: () => void;
+  /** True when the data on screen is the saved copy from an earlier visit. */
+  showingSavedData?: boolean;
   routeSelection: RouteSelection;
   routeState?: {
     returnProfile?: { id: string; type: "ward" | "mla" | "mp" } | null;
@@ -372,7 +375,7 @@ function DialogSurface({
   );
 }
 
-export function PublicApp({ autoOpenReport = false, connectionStatus, data, lastRefreshedAt = null, onSuccessfulRefresh, routeSelection, routeState, onDataChange, navigate }: PublicAppProps) {
+export function PublicApp({ autoOpenReport = false, connectionStatus, data, lastRefreshedAt = null, onSuccessfulRefresh, showingSavedData = false, routeSelection, routeState, onDataChange, navigate }: PublicAppProps) {
   const [lang, setLang] = useLang();
   const [reports, setReports] = useState(data.reports);
   const [selectedReport, setSelectedReport] = useState<GarbageReport | null>(null);
@@ -762,6 +765,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
   return (
     <div className="app-frame">
       {viewMode === "map" && (
+        <MapBoundary onOpenList={() => setViewMode("list")}>
         <Suspense
           fallback={
             <div className="map-shell map-loading-shell" aria-label={t("map.loading")}>
@@ -778,9 +782,11 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
             focusWardNumber={focusWardNumber}
             focusRequestId={focusRequestId}
             onMapReady={() => setMapLoaded(true)}
+            onOpenList={() => setViewMode("list")}
             totalReportCount={visibleReports.length}
           />
         </Suspense>
+        </MapBoundary>
       )}
 
       <header className="topbar safe-top">
@@ -906,7 +912,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         </div>
       </section>
 
-      {(isOffline || wardFilterState === "error" || refreshError) && (
+      {(isOffline || showingSavedData || wardFilterState === "error" || refreshError) && (
         <div className="control-alert-stack" aria-label={t("aria.mapAlerts")}>
           {isOffline && (
             <div className="notice amber offline-status" role="status">
@@ -917,13 +923,28 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
               </span>
             </div>
           )}
+          {showingSavedData && !refreshError && lastRefreshedAt && (
+            <div className="notice amber control-error-action" role="status">
+              <CircleAlert size={16} />
+              <span>
+                <strong>{t("offline.savedTitle")}</strong>
+                {t("offline.savedBody", { time: timeAgoI18n(lastRefreshedAt, t) })}
+              </span>
+              <button type="button" onClick={() => void refreshReports()} disabled={refreshing}>
+                {t("action.retry")}
+              </button>
+            </div>
+          )}
           {wardFilterState === "error" && (
-            <div className="notice amber" role="alert">
+            <div className="notice amber control-error-action" role="alert">
               <CircleAlert size={16} />
               <span>
                 <strong>{t("error.locationNotFound")}</strong>
                 {t("error.gpsAdvice")}
               </span>
+              <button type="button" onClick={() => setWardFilterState("idle")} aria-label={t("action.close")}>
+                <X size={14} />
+              </button>
             </div>
           )}
           {refreshError && (
