@@ -180,7 +180,7 @@ export interface Backend {
   upvoteReport(reportId: string): Promise<{ alreadyVoted: boolean; newCount?: number }>;
   uploadReportPhoto(file: File, options?: UploadReportPhotoOptions): Promise<UploadReportPhotoResult>;
   adminStats(adminKey: string): Promise<AdminStats>;
-  adminQueue(adminKey: string, offset?: number): Promise<AdminQueuePage>;
+  adminQueue(adminKey: string, offset?: number, status?: ModerationStatus): Promise<AdminQueuePage>;
   moderateReport(adminKey: string, reportId: string, status: ModerationStatus, options?: ModerateReportOptions): Promise<void>;
   bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus): Promise<void>;
   swapDuplicate(adminKey: string, reportId: string, existingId: string): Promise<void>;

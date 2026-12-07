@@ -122,8 +122,8 @@ export function AdminPanel() {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const activeTabRef = useRef<ModerationStatus>(activeTab);
 
-  const fetchQueuePage = useCallback(async (key: string, pageOffset: number) => {
-    const payload = await backend.adminQueue(key, pageOffset);
+  const fetchQueuePage = useCallback(async (key: string, pageOffset: number, status: ModerationStatus) => {
+    const payload = await backend.adminQueue(key, pageOffset, status);
     return parseQueuePayload(payload);
   }, []);
 
@@ -154,15 +154,17 @@ export function AdminPanel() {
         setRejectPopoverId(null);
       }
       try {
-        const [page, nextStats] = await Promise.all([fetchQueuePage(key, 0), backend.adminStats(key)]);
+        const [page, nextStats] = await Promise.all([fetchQueuePage(key, 0, status), backend.adminStats(key)]);
         if (activeTabRef.current === status) {
-          if (options.silent) {
+          if (options.silent && page.hasMore) {
             // Realtime/poll refresh only reconciles page 0; deeper pages stay loaded.
             setList((current) => {
               const freshIds = new Set(page.reports.map((report) => report.id));
               return [...page.reports, ...current.filter((report) => !freshIds.has(report.id))];
             });
           } else {
+            // The whole queue fits on one page: replace, so reports moderated
+            // elsewhere drop out instead of lingering.
             setList(page.reports);
             setHasMore(page.hasMore);
             setOffset(page.reports.length);
@@ -187,7 +189,7 @@ export function AdminPanel() {
     setLoadingMore(true);
     setActionError("");
     try {
-      const page = await fetchQueuePage(adminKey, offset);
+      const page = await fetchQueuePage(adminKey, offset, activeTab);
       setList((current) => {
         const knownIds = new Set(current.map((report) => report.id));
         return [...current, ...page.reports.filter((report) => !knownIds.has(report.id))];
@@ -268,10 +270,19 @@ export function AdminPanel() {
     try {
       await backend.moderateReport(adminKey, report.id, "rejected", reason ? { rejectionReason: reason } : undefined);
       setRejectPopoverId(null);
-      setUndoEntry({ report, index: index < 0 ? 0 : index, tab: activeTab });
+      // Rejecting a cleanup proof keeps the report itself approved and discards
+      // the pending-cleanup state server-side, so there is nothing to undo.
+      const isCleanupProof = report.moderation_metadata?.cleanup_pending === true;
+      setUndoEntry(isCleanupProof ? null : { report, index: index < 0 ? 0 : index, tab: activeTab });
       setList((current) => current.filter((item) => item.id !== report.id));
       setFocusIndex((current) => (current >= list.length - 1 ? list.length - 2 : current));
-      adjustStats(activeTab === "approved" ? { approved: -1, rejected: 1 } : { flagged: -1, rejected: 1 });
+      adjustStats(
+        isCleanupProof
+          ? { flagged: -1, approved: 1 }
+          : activeTab === "approved"
+            ? { approved: -1, rejected: 1 }
+            : { flagged: -1, rejected: 1 }
+      );
       refreshStatsSilently(adminKey);
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : "Action failed. Please try again.");
@@ -285,18 +296,21 @@ export function AdminPanel() {
     if (!entry) return;
     setUndoEntry(null);
     setActionError("");
-    if (entry.tab === activeTab) {
-      setList((current) => {
-        const next = [...current];
-        next.splice(Math.min(entry.index, next.length), 0, entry.report);
-        return next;
-      });
-    }
-    adjustStats(entry.tab === "approved" ? { rejected: -1, approved: 1 } : { rejected: -1, flagged: 1 });
     try {
-      await backend.moderateReport(adminKey, entry.report.id, "approved");
+      // Put the report back where it was. Approving here would publish a report
+      // that was only ever waiting for review.
+      await backend.moderateReport(adminKey, entry.report.id, entry.tab);
+      if (entry.tab === activeTabRef.current) {
+        setList((current) => {
+          const next = current.filter((item) => item.id !== entry.report.id);
+          next.splice(Math.min(entry.index, next.length), 0, entry.report);
+          return next;
+        });
+      }
+      adjustStats(entry.tab === "approved" ? { rejected: -1, approved: 1 } : { rejected: -1, flagged: 1 });
       refreshStatsSilently(adminKey);
     } catch (caught) {
+      setUndoEntry(entry);
       setActionError(caught instanceof Error ? caught.message : "Undo failed. Please try again.");
     }
   };

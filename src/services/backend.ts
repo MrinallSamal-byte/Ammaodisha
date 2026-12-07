@@ -922,14 +922,14 @@ class LocalBackend implements Backend {
     };
   }
 
-  async adminQueue(adminKey: string, offset = 0): Promise<AdminQueuePage> {
+  async adminQueue(adminKey: string, offset = 0, status: ModerationStatus = "flagged"): Promise<AdminQueuePage> {
     this.assertAdmin(adminKey);
     const queueSource = (await this.loadCivicData())
       .reports
-      .filter((report) => report.moderation_status !== "approved")
+      .filter((report) => report.moderation_status === status)
       .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
     const reports = queueSource.slice(offset, offset + ADMIN_QUEUE_PAGE_SIZE);
-    return { reports, hasMore: reports.length === ADMIN_QUEUE_PAGE_SIZE };
+    return { reports, hasMore: queueSource.length > offset + ADMIN_QUEUE_PAGE_SIZE };
   }
 
   async moderateReport(adminKey: string, reportId: string, status: ModerationStatus, options?: ModerateReportOptions) {
@@ -1333,19 +1333,23 @@ class SupabaseBackend extends LocalBackend {
     return this.callAdmin<AdminStats>(adminKey, "stats");
   }
 
-  override async adminQueue(adminKey: string, offset = 0): Promise<AdminQueuePage> {
-    const response = await this.callAdmin<unknown>(adminKey, "queue", {
-      action: "queue",
-      limit: ADMIN_QUEUE_PAGE_SIZE,
-      offset
-    });
+  override async adminQueue(adminKey: string, offset = 0, status: ModerationStatus = "flagged"): Promise<AdminQueuePage> {
+    // The edge function reads `status` from the query string and defaults to
+    // "flagged", so leaving it out shows the flagged queue on every tab.
+    const response = await this.callAdmin<unknown>(
+      adminKey,
+      "queue",
+      { action: "queue", limit: ADMIN_QUEUE_PAGE_SIZE, offset },
+      { status }
+    );
     const rawReports = Array.isArray(response)
       ? (response as GarbageReport[])
       : Array.isArray((response as { reports?: unknown } | null)?.reports)
         ? ((response as { reports: GarbageReport[] }).reports)
         : [];
     const reports = rawReports.map(normalizeReport);
-    return { reports, hasMore: reports.length === ADMIN_QUEUE_PAGE_SIZE };
+    const serverHasMore = (response as { hasMore?: unknown } | null)?.hasMore;
+    return { reports, hasMore: typeof serverHasMore === "boolean" ? serverHasMore : reports.length === ADMIN_QUEUE_PAGE_SIZE };
   }
 
   override async moderateReport(
@@ -1460,7 +1464,12 @@ class SupabaseBackend extends LocalBackend {
     };
   }
 
-  private async callAdmin<T = unknown>(adminKey: string, action: string, body?: unknown): Promise<T> {
+  private async callAdmin<T = unknown>(
+    adminKey: string,
+    action: string,
+    body?: unknown,
+    query: Record<string, string> = {}
+  ): Promise<T> {
     const base = adminFunctionUrl || `${supabaseUrl}/functions/v1/admin-moderation`;
     const controller = new AbortController();
     let timedOut = false;
@@ -1469,7 +1478,7 @@ class SupabaseBackend extends LocalBackend {
       controller.abort();
     }, ADMIN_REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(`${base}?action=${action}`, {
+      const response = await fetch(`${base}?${new URLSearchParams({ action, ...query })}`, {
         method: body ? "POST" : "GET",
         headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
         body: body ? JSON.stringify(body) : undefined,

@@ -117,7 +117,7 @@ describe("AdminPanel", () => {
     expect(screen.getByRole("button", { name: /undo/i })).toBeInTheDocument();
   });
 
-  it("undo re-approves the rejected report and restores the card", async () => {
+  it("undo returns a rejected report to the queue it came from without publishing it", async () => {
     await renderLoggedInAdmin({ reports: [makeReport()] });
 
     fireEvent.click(screen.getByRole("button", { name: /^Reject$/i }));
@@ -127,8 +127,22 @@ describe("AdminPanel", () => {
     backendMocks.moderateReport.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /undo/i }));
 
-    await waitFor(() => expect(backendMocks.moderateReport).toHaveBeenCalledWith("test-admin-key", "r1", "approved"));
+    await waitFor(() => expect(backendMocks.moderateReport).toHaveBeenCalledWith("test-admin-key", "r1", "flagged"));
     expect(await screen.findByText(/Test Address/i)).toBeInTheDocument();
+  });
+
+  it("asks the backend for the queue matching the selected tab", async () => {
+    await renderLoggedInAdmin();
+    fireEvent.click(screen.getByRole("button", { name: /Rejected/i }));
+    await waitFor(() => expect(backendMocks.adminQueue).toHaveBeenCalledWith("test-admin-key", 0, "rejected"));
+  });
+
+  it("offers no undo after refusing a cleanup proof", async () => {
+    await renderLoggedInAdmin({ reports: [makeReport({ moderation_metadata: { cleanup_pending: true } })] });
+    fireEvent.click(screen.getByRole("button", { name: /^Reject$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /confirm reject/i }));
+    await screen.findByText(/No flagged reports/i);
+    expect(screen.queryByRole("button", { name: /undo/i })).not.toBeInTheDocument();
   });
 
   it("blocks Approve All unless the confirm dialog is accepted", async () => {
