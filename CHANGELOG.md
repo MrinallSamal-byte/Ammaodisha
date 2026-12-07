@@ -59,3 +59,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-07: Add app limits and constants accessibility checklist note (Dec 2026 docs #053).
 - 2026-12-07: Add map markers and coverage accessibility checklist note (Dec 2026 docs #054).
 - 2026-12-07: Add supabase seeding scripts accessibility checklist note (Dec 2026 docs #055).
+- 2026-12-08: Add supabase health check script accessibility checklist note (Dec 2026 docs #056).
