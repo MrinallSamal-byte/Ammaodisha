@@ -34,9 +34,10 @@ import { BMC_CONTACTS, BMC_HELPLINE, BMC_NUMBER, CHANGELOG, CATEGORIES, PARTY_CO
 import { backend } from "../services/backend";
 import { findNearbyReports, type NearbyMatch } from "../services/duplicate-check";
 import { escalationLevel } from "../services/escalation";
-import { distanceKm, findNearestWard, findWardInGeoJson, isInsideBoundary } from "../services/geo";
+import { findNearestWard, findWardInGeoJson, isInsideBoundary } from "../services/geo";
 import { t, useLang } from "../services/i18n";
 import { canSubmitReport, hasUpvoted } from "../services/limits";
+import { CLEANUP_RADIUS_METERS, checkCleanupProximity, hasExactLocation, type CleanupProximity } from "../services/proximity";
 import { getMyReportState, getMyReports, trackMyReport, type MyReportState } from "../services/my-reports";
 import { LOCAL_REPORT_PHOTO_FALLBACK_URL, ODISHA_GARBAGE_FALLBACK_IMAGE } from "../services/report-images";
 import { generateBMCComplaint, getReportShareText, getWhatsAppUrl, shareOrCopy, shareReportViaWhatsApp } from "../services/share";
@@ -2011,8 +2012,7 @@ function ReportDetail({
       severity: report.severity,
       category: report.category,
       photoUrl: report.photo_url,
-      lat: report.latitude,
-      lng: report.longitude
+      ...(hasExactLocation(report) ? { lat: report.latitude, lng: report.longitude } : {})
     });
     setExternalPreview({
       action: { kind: "whatsapp", value: text },
@@ -2021,9 +2021,15 @@ function ReportDetail({
   };
 
   const prepareDirections = () => {
+    // Without the exact point, searching the landmark beats routing to the ward centre.
+    const exact = hasExactLocation(report);
+    const place = `${report.address}\n${t("ward.label", { ward: report.ward_number })}`;
     setExternalPreview({
-      action: { kind: "maps", value: `${report.latitude},${report.longitude}` },
-      details: `${report.address}\n${t("ward.label", { ward: report.ward_number })}\n${report.latitude}, ${report.longitude}`
+      action: {
+        kind: "maps",
+        value: exact ? `${report.latitude},${report.longitude}` : `${report.address}, Ward ${report.ward_number}, Bhubaneswar`
+      },
+      details: exact ? `${place}\n${report.latitude}, ${report.longitude}` : place
     });
   };
 
@@ -2039,7 +2045,7 @@ function ReportDetail({
     if (externalPreview.action.kind === "whatsapp") {
       window.open(getWhatsAppUrl(externalPreview.action.value), "_blank", "noopener,noreferrer");
     } else if (externalPreview.action.kind === "maps") {
-      window.open(`https://www.google.com/maps?q=${externalPreview.action.value}`, "_blank", "noopener,noreferrer");
+      window.open(`https://www.google.com/maps?q=${encodeURIComponent(externalPreview.action.value)}`, "_blank", "noopener,noreferrer");
     } else {
       window.location.href = `tel:${externalPreview.action.value}`;
     }
@@ -2303,7 +2309,7 @@ function ReportDetail({
             <ShieldCheck size={13} /> {t("detail.anonymous")}
           </p>
         </div>
-      {showResolve && <ResolveModal report={report} onClose={() => setShowResolve(false)} onResolved={onUpdate} />}
+      {showResolve && <ResolveModal data={data} report={report} onClose={() => setShowResolve(false)} onResolved={onUpdate} />}
       {externalPreview && (
         <ExternalAppPreview
           config={externalPreview}
@@ -2384,12 +2390,12 @@ function Avatar({ rep }: { rep?: Representative }) {
 
 type ResolveStatus = "idle" | "locating" | "verified" | "mismatch" | "saving" | "error";
 
-function ResolveModal({ report, onClose, onResolved }: { report: GarbageReport; onClose: () => void; onResolved: (report: GarbageReport) => void }) {
+function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; report: GarbageReport; onClose: () => void; onResolved: (report: GarbageReport) => void }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [status, setStatus] = useState<ResolveStatus>("locating");
   const [verifiedPosition, setVerifiedPosition] = useState<{ lat: number; lng: number; distanceMeters: number } | null>(null);
-  const [failedDistance, setFailedDistance] = useState<number | null>(null);
+  const [proximity, setProximity] = useState<CleanupProximity | null>(null);
   const [geoFailure, setGeoFailure] = useState<"denied" | "timeout" | "unavailable" | null>(null);
   const [saveError, setSaveError] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -2418,14 +2424,14 @@ function ResolveModal({ report, onClose, onResolved }: { report: GarbageReport; 
       (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        const distanceMeters =
-          distanceKm({ latitude: lat, longitude: lng }, { latitude: report.latitude, longitude: report.longitude }) * 1000;
-        setFailedDistance(distanceMeters);
-        if (distanceMeters > 500) {
+        const ward = findWardInGeoJson(lat, lng, data.wards, data.wardBoundaries);
+        const result = checkCleanupProximity(report, { latitude: lat, longitude: lng }, ward?.ward_number ?? null);
+        setProximity(result);
+        if (!result.ok) {
           setStatus("mismatch");
           return;
         }
-        setVerifiedPosition({ lat, lng, distanceMeters });
+        setVerifiedPosition({ lat, lng, distanceMeters: result.distanceMeters });
         setStatus("verified");
       },
       (geoError) => {
@@ -2436,7 +2442,7 @@ function ResolveModal({ report, onClose, onResolved }: { report: GarbageReport; 
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
-  }, [report.latitude, report.longitude]);
+  }, [data.wardBoundaries, data.wards, report]);
 
   useEffect(() => {
     if (didCheckLocationRef.current) return;
@@ -2509,10 +2515,16 @@ function ResolveModal({ report, onClose, onResolved }: { report: GarbageReport; 
                   : t("resolve.moveCloserTitle")}
             </strong>
             {status === "verified"
-              ? t("resolve.distanceConfirmed", { count: Math.max(1, Math.round(verifiedPosition?.distanceMeters ?? 0)) })
-              : status === "mismatch" && failedDistance != null
-                ? t("resolve.distanceFailed", { count: Math.round(failedDistance) })
-                : t("resolve.within500")}
+              ? proximity?.basis === "ward"
+                ? t("resolve.wardConfirmed", { ward: report.ward_number })
+                : t("resolve.distanceConfirmed", { count: Math.max(1, Math.round(verifiedPosition?.distanceMeters ?? 0)) })
+              : status === "mismatch" && proximity && !proximity.ok
+                ? proximity.basis === "ward"
+                  ? t("resolve.notInWard", { ward: report.ward_number })
+                  : t("resolve.distanceFailed", { count: Math.round(proximity.distanceMeters) })
+                : hasExactLocation(report)
+                  ? t("resolve.within500")
+                  : t("resolve.needWard", { ward: report.ward_number, count: CLEANUP_RADIUS_METERS })}
           </span>
         </div>
         <label

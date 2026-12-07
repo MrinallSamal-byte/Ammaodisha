@@ -9,8 +9,9 @@ export function generateBMCComplaint(input: {
   severity: keyof typeof SEVERITY;
   category: keyof typeof CATEGORIES;
   photoUrl?: string | null;
-  lat: number;
-  lng: number;
+  /** Omit when only the privacy-masked ward centre is known. */
+  lat?: number;
+  lng?: number;
 }) {
   const severity = SEVERITY[input.severity]?.label ?? input.severity;
   const category = CATEGORIES[input.category] ?? input.category;
@@ -21,7 +22,7 @@ export function generateBMCComplaint(input: {
     `Ward: #${input.wardNumber} — ${input.wardName}`,
     `Severity: ${severity}`,
     `Waste Type: ${category}`,
-    `GPS: ${input.lat.toFixed(4)}, ${input.lng.toFixed(4)}`,
+    input.lat != null && input.lng != null ? `GPS: ${input.lat.toFixed(4)}, ${input.lng.toFixed(4)}` : null,
     input.photoUrl ? `Photo: ${input.photoUrl}` : null,
     "",
     "Please arrange immediate cleanup and prevent repeat dumping at this location.",
