@@ -204,3 +204,4 @@ One docs-only improvement per PR during December 2026:
 - [App limits and constants — accessibility checklist](docs/dec-2026-notes/053-app-limits-and-constants-accessibility-checklist.md) (2026-12-07)
 - [Map markers and coverage — accessibility checklist](docs/dec-2026-notes/054-map-markers-and-coverage-accessibility-checklist.md) (2026-12-07)
 - [Supabase seeding scripts — accessibility checklist](docs/dec-2026-notes/055-supabase-seeding-scripts-accessibility-checklist.md) (2026-12-07)
+- [Supabase health check script — accessibility checklist](docs/dec-2026-notes/056-supabase-health-check-script-accessibility-checklist.md) (2026-12-08)
