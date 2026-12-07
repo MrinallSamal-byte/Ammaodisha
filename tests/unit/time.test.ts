@@ -147,6 +147,11 @@ describe("shortDate", () => {
 describe("shortDateI18n", () => {
   const t = (key: string) => key.replace("months.", "");
 
+  it("uses the dictionary month keys for every month", () => {
+    const keys = Array.from({ length: 12 }, (_, month) => shortDateI18n(new Date(2023, month, 5), t).split(" ")[0]);
+    expect(keys).toEqual(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]);
+  });
+
   it("returns empty string for invalid input", () => {
     expect(shortDateI18n("garbage", t)).toBe("");
     expect(shortDateI18n(Number.NaN, t)).toBe("");

@@ -734,6 +734,9 @@ function uploadStorageObjectWithProgress({
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", url);
+    // Without a limit a stalled connection leaves the form locked in "saving".
+    request.timeout = 90_000;
+    request.ontimeout = () => reject(new Error("Photo upload timed out. Check your connection and try again."));
     request.setRequestHeader("Authorization", `Bearer ${supabaseAnonKey}`);
     request.setRequestHeader("apikey", supabaseAnonKey!);
     request.setRequestHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -1275,9 +1278,9 @@ class SupabaseBackend extends LocalBackend {
       throw error;
     }
 
-    const newCount = await this.getReliableUpvoteCount(reportId);
-
+    // The vote is saved at this point; a failed count read must not undo that.
     markUpvoted(reportId);
+    const newCount = await this.getReliableUpvoteCount(reportId).catch(() => undefined);
     return { alreadyVoted: false, newCount };
   }
 

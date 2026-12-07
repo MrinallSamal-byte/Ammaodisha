@@ -406,9 +406,8 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
   const [statusFilter, setStatusFilter] = useState<"all" | "unresolved" | "resolved">("all");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
-  const [routeReportLoading, setRouteReportLoading] = useState(false);
-  const [routeFetchedReport, setRouteFetchedReport] = useState<GarbageReport | null>(null);
-  const fetchedRouteReportIdRef = useRef<string | null>(null);
+  const [routeLookup, setRouteLookup] = useState<{ id: string; report: GarbageReport | null; state: "loading" | "done" | "error" } | null>(null);
+  const [routeLookupAttempt, setRouteLookupAttempt] = useState(0);
 
   const wardsByNumber = useMemo(() => new globalThis.Map(data.wards.map((ward) => [ward.ward_number, ward])), [data.wards]);
 
@@ -457,14 +456,15 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
       setSelectedProfile(null);
       setReturnProfile(null);
       setReturnReport(null);
-      setRouteFetchedReport(null);
-      setRouteReportLoading(false);
       return;
     }
     if (routeSelection.type === "report") {
-      const report = reports.find((item) => item.id === routeSelection.id);
-      if (report) setSelectedReport(report);
-      else if (routeFetchedReport?.id === routeSelection.id) setSelectedReport(routeFetchedReport);
+      const report =
+        reports.find((item) => item.id === routeSelection.id) ??
+        (routeLookup?.id === routeSelection.id ? routeLookup.report : null);
+      // Keep an already open report on screen if it just left the public feed
+      // (e.g. its cleanup proof is now under review).
+      setSelectedReport((current) => report ?? (current?.id === routeSelection.id ? current : null));
       setSelectedProfile(null);
       setReturnProfile(storedReturnProfile);
       setReturnReport(null);
@@ -474,32 +474,28 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
       setReturnReport(storedReturnReport);
       setReturnProfile(null);
     }
-  }, [reports, routeFetchedReport, routeSelection, routeState]);
+  }, [reports, routeLookup, routeSelection, routeState]);
+
+  // Keyed on the id alone: a feed refresh must not cancel the in-flight lookup.
+  const missingReportId =
+    routeSelection?.type === "report" && !reports.some((item) => item.id === routeSelection.id) ? routeSelection.id : null;
 
   useEffect(() => {
-    if (routeSelection?.type !== "report") return;
-    const reportId = routeSelection.id;
-    if (reports.some((item) => item.id === reportId)) return;
-    if (fetchedRouteReportIdRef.current === reportId) return;
-    fetchedRouteReportIdRef.current = reportId;
+    if (!missingReportId) return;
     let cancelled = false;
-    setRouteFetchedReport(null);
-    setRouteReportLoading(true);
+    setRouteLookup({ id: missingReportId, report: null, state: "loading" });
     backend
-      .fetchReportById(reportId)
+      .fetchReportById(missingReportId)
       .then((report) => {
-        if (!cancelled) setRouteFetchedReport(report);
+        if (!cancelled) setRouteLookup({ id: missingReportId, report, state: "done" });
       })
       .catch(() => {
-        if (!cancelled) setRouteFetchedReport(null);
-      })
-      .finally(() => {
-        if (!cancelled) setRouteReportLoading(false);
+        if (!cancelled) setRouteLookup({ id: missingReportId, report: null, state: "error" });
       });
     return () => {
       cancelled = true;
     };
-  }, [reports, routeSelection]);
+  }, [missingReportId, routeLookupAttempt]);
 
   const representativeSearchByWard = useMemo(() => {
     const mlaByConstituency = new Map<string, Representative>();
@@ -619,6 +615,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     const nextReports = reports.map((report) => (report.id === updated.id ? updated : report));
     setReports(nextReports);
     setSelectedReport(updated);
+    setRouteLookup((current) => (current?.id === updated.id ? { ...current, report: updated } : current));
     onDataChange({ ...data, reports: nextReports });
   };
 
@@ -693,8 +690,10 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     setWardFilterState("idle");
   }, []);
 
-  const activeFilterSummary = useMemo(() => {
-    const labels: string[] = [];
+  // Not memoised: the labels must follow the current language.
+  const activeFilterSummary: string[] = [];
+  {
+    const labels = activeFilterSummary;
     const query = searchQuery.trim();
     if (query) labels.push(t("filter.summarySearch", { query }));
     if (severityFilter !== "all") labels.push(t("filter.summarySeverity", { label: severityLabel(severityFilter) }));
@@ -703,8 +702,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         t("filter.summaryStatus", { label: statusFilter === "resolved" ? t("status.cleaned") : t("status.unresolved") })
       );
     if (wardFilterNumber != null) labels.push(t("ward.label", { ward: wardFilterNumber }));
-    return labels;
-  }, [searchQuery, severityFilter, statusFilter, wardFilterNumber]);
+  }
   const activeFilterCount = activeFilterSummary.length;
 
   useEffect(() => {
@@ -1205,7 +1203,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
           }}
         />
       ) : routeSelection?.type === "report" ? (
-        routeReportLoading ? (
+        routeLookup?.id !== routeSelection.id || routeLookup.state === "loading" ? (
           <DialogSurface ariaLabel={t("route.loading")} className="mini-card" onClose={() => navigate("/")}>
             <button className="close-button" onClick={() => navigate("/")} aria-label={t("aria.closeReportDetail")}>
               <X size={18} />
@@ -1214,13 +1212,23 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
             <div className="loading-progress" aria-hidden="true" />
           </DialogSurface>
         ) : (
-          <DialogSurface ariaLabel={t("report.missingTitle")} className="mini-card" onClose={() => navigate("/")}>
+          <DialogSurface
+            key={routeLookup.state}
+            ariaLabel={t(routeLookup.state === "error" ? "report.loadErrorTitle" : "report.missingTitle")}
+            className="mini-card"
+            onClose={() => navigate("/")}
+          >
             <button className="close-button" onClick={() => navigate("/")} aria-label={t("aria.closeReportDetail")}>
               <X size={18} />
             </button>
-            <h2>{t("report.missingTitle")}</h2>
-            <p>{t("report.missingBody")}</p>
+            <h2>{t(routeLookup.state === "error" ? "report.loadErrorTitle" : "report.missingTitle")}</h2>
+            <p>{t(routeLookup.state === "error" ? "app.loadErrorBody" : "report.missingBody")}</p>
             <div className="preview-actions">
+              {routeLookup.state === "error" && (
+                <button className="secondary-cta" type="button" onClick={() => setRouteLookupAttempt((attempt) => attempt + 1)}>
+                  {t("action.retry")}
+                </button>
+              )}
               <button className="primary-cta" type="button" onClick={() => navigate("/")}>
                 {t("action.back")}
               </button>
@@ -1527,7 +1535,7 @@ function InsightsSheet({
                   </span>
                   <span className="priority-report-score">
                     <strong>{report.upvote_count ?? 0}</strong>
-                    <small>{t("units.upvotes", { count: report.upvote_count ?? 0 })}</small>
+                    <small>{t(report.upvote_count === 1 ? "units.upvoteWord" : "units.upvoteWords")}</small>
                   </span>
                 </button>
               );
@@ -1770,12 +1778,13 @@ function ReportListItem({
       />
       <span className="report-item-badge" aria-label={upvotesText}>
         <strong>{upvoteCount}</strong>
-        <small>{upvoteCount === 1 ? t("units.oneUpvote", { count: upvoteCount }) : t("units.upvotes", { count: upvoteCount })}</small>
+        <small>{t(upvoteCount === 1 ? "units.upvoteWord" : "units.upvoteWords")}</small>
       </span>
       <span className="report-item-body">
         <strong>{wardName || report.address}</strong>
         <small>
-          {report.address}{wardName ? ` · ${t("ward.label", { ward: report.ward_number })}` : ""} · {timeAgoI18n(report.created_at, t)}
+          {wardName ? `${report.address} · ` : ""}
+          {t("ward.label", { ward: report.ward_number })} · {timeAgoI18n(report.created_at, t)}
         </small>
       </span>
       <span className="report-item-tags" aria-label={tagLabel}>
@@ -1957,12 +1966,12 @@ function ReportDetail({
     try {
       const result = await backend.upvoteReport(report.id);
       setUpvoted(true);
-      if (!result.alreadyVoted && result.newCount != null) {
+      if (!result.alreadyVoted) {
         setUpvoteBump(true);
         navigator.vibrate?.(20);
         onInteract?.();
-        onUpdate({ ...report, upvote_count: result.newCount });
-      } else if (result.alreadyVoted) {
+        onUpdate({ ...report, upvote_count: result.newCount ?? (report.upvote_count ?? 0) + 1 });
+      } else {
         setAlreadyVotedNote(true);
         if (alreadyVotedTimerRef.current != null) window.clearTimeout(alreadyVotedTimerRef.current);
         alreadyVotedTimerRef.current = window.setTimeout(() => setAlreadyVotedNote(false), 3500);
@@ -2672,14 +2681,26 @@ function DiscardViewDialog({ onCancel, onConfirm }: { onCancel: () => void; onCo
 
 function MyReportsSheet({ reports, reportsUnavailable = false, onRetry, navigate, onClose, onSelectReport }: { reports: GarbageReport[]; reportsUnavailable?: boolean; onRetry?: () => void | Promise<void>; navigate: (path: string) => void; onClose: () => void; onSelectReport: (report: GarbageReport) => void }) {
   const entries = useMemo(() => getMyReports(), []);
+  // The public feed is capped, so look up older tracked reports individually.
+  const [lookedUp, setLookedUp] = useState<GarbageReport[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const missing = entries.filter((entry) => !reports.some((item) => item.id === entry.id)).slice(0, 10);
+    void Promise.all(missing.map((entry) => backend.fetchReportById(entry.id).catch(() => null))).then((found) => {
+      if (!cancelled) setLookedUp(found.filter((report): report is GarbageReport => Boolean(report)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entries, reports]);
   const rows = useMemo(
     () =>
       entries.map((entry) => {
-        const report = reports.find((item) => item.id === entry.id) ?? null;
+        const report = reports.find((item) => item.id === entry.id) ?? lookedUp.find((item) => item.id === entry.id) ?? null;
         const state: MyReportState = getMyReportState(report);
         return { entry, report, state };
       }),
-    [entries, reports]
+    [entries, lookedUp, reports]
   );
 
   return (
@@ -2732,7 +2753,10 @@ function MyReportsSheet({ reports, reportsUnavailable = false, onRetry, navigate
                 <button
                   type="button"
                   className="tiny-action my-report-view-action view-deep"
-                  onClick={() => navigate(`/report/${entry.id}`)}
+                  onClick={() => {
+                    onClose();
+                    navigate(`/report/${entry.id}`);
+                  }}
                   aria-label={`${t("myReports.view")}: ${entry.address || entry.title}`}
                 >
                   {t("myReports.view")}
@@ -3184,7 +3208,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
       const lowered = rawMessage.toLowerCase();
       const message = lowered.includes("daily limit")
         ? t("form.errDailyLimit")
-        : ["timed out", "unavailable", "fetch"].some((needle) => lowered.includes(needle))
+        : ["timed out", "unavailable", "fetch", "connection"].some((needle) => lowered.includes(needle))
           ? t("form.errNetwork")
           : t("form.errGeneric");
       setFormError(message);
@@ -3504,18 +3528,18 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
             <span>{address || t("form.reviewAddressMissing")}</span>
             <small className={clsx(!photo && "is-error")}>{photo ? t("form.reviewPhotoAttached") : t("form.reviewPhotoMissing")}</small>
           </div>
-          <label className="field">
-            <span>{t("form.severityQuestion")}</span>
-            <div className="option-grid">
+          <div className="field">
+            <span id="report-severity-label">{t("form.severityQuestion")}</span>
+            <div className="option-grid" role="radiogroup" aria-labelledby="report-severity-label">
               {Object.keys(SEVERITY).map((key) => (
-                <button type="button" className={clsx(severity === key && "is-selected")} onClick={() => setSeverity(key as SeverityKey)} key={key}>
+                <button type="button" role="radio" aria-checked={severity === key} className={clsx(severity === key && "is-selected")} onClick={() => setSeverity(key as SeverityKey)} key={key}>
                   <SeverityMark severityKey={key as SeverityKey} />
                   <strong>{severityLabel(key as SeverityKey)}</strong>
                   <small>{SEVERITY_SHORT_DESCRIPTIONS[key as SeverityKey]}</small>
                 </button>
               ))}
             </div>
-          </label>
+          </div>
           <label className="field">
             <span>{t("form.categoryLabel")}</span>
             <select value={category} onChange={(event) => setCategory(event.target.value as WasteCategory)}>

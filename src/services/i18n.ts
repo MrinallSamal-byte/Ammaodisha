@@ -128,6 +128,8 @@ const en: Dictionary = {
   "units.hoursAgo": "{count}h ago",
   "units.daysAgo": "{count}d ago",
   "units.upvotes": "{count} upvotes",
+  "units.upvoteWord": "upvote",
+  "units.upvoteWords": "upvotes",
 
   "time.justNow": "just now",
   "time.yesterday": "yesterday",
@@ -182,6 +184,7 @@ const en: Dictionary = {
   "form.back": "Back",
 
   "report.missingTitle": "Report unavailable",
+  "report.loadErrorTitle": "Couldn’t load this report",
   "report.missingBody": "It may have been removed or is still under review.",
 
   "myReports.unavailable": "Couldn't load status right now.",
@@ -637,6 +640,8 @@ const or: Dictionary = {
   "units.hoursAgo": "{count} ଘ. ପୂର୍ବେ",
   "units.daysAgo": "{count} ଦି. ପୂର୍ବେ",
   "units.upvotes": "{count} ସମର୍ଥନ",
+  "units.upvoteWord": "ସମର୍ଥନ",
+  "units.upvoteWords": "ସମର୍ଥନ",
 
   "time.justNow": "ଏହି କ୍ଷଣି",
   "time.yesterday": "ଗତକାଲି",
@@ -691,6 +696,7 @@ const or: Dictionary = {
   "form.back": "ପଛକୁ",
 
   "report.missingTitle": "ରିପୋର୍ଟ ମିଳିଲା ନାହିଁ",
+  "report.loadErrorTitle": "ଏହି ରିପୋର୍ଟ ଲୋଡ୍ ହୋଇପାରିଲା ନାହିଁ",
   "report.missingBody": "ଏହା ହଟାଯାଇଥିବା କିମ୍ବା ସମୀକ୍ଷାଧୀନ ହୋଇପାରେ।",
 
   "myReports.unavailable": "ସ୍ଥିତି ଲୋଡ୍ ହେଲା ନାହିଁ।",
@@ -1045,6 +1051,8 @@ function detectDefaultLang(): Lang {
 
 let currentLang: Lang = detectDefaultLang();
 const listeners = new Set<() => void>();
+// setLang only runs on a change, so tag the document for a restored choice too.
+if (typeof document !== "undefined") document.documentElement.lang = currentLang;
 
 export function getLang(): Lang {
   return currentLang;

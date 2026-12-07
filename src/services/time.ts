@@ -31,6 +31,8 @@ export function timeAgo(createdAt: string): string {
   return `${Math.floor(months / 12)}y ago`;
 }
 
+const MONTH_KEYS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
 /** Translated relative time using the same thresholds as timeAgo. */
 export function timeAgoI18n(
   value: string | number | Date,
@@ -66,8 +68,8 @@ export function shortDateI18n(
 ): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const monthAbbr = date.toLocaleDateString("en-IN", { month: "short" }).toLowerCase();
-  const month = t(`months.${monthAbbr}`);
+  // Index by month number: locale abbreviations vary (en-IN gives "Sept").
+  const month = t(`months.${MONTH_KEYS[date.getMonth()]}`);
   const sameYear = date.getFullYear() === new Date().getFullYear();
   return sameYear ? `${month} ${date.getDate()}` : `${month} ${date.getDate()}, ${date.getFullYear()}`;
 }
