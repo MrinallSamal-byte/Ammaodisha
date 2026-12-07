@@ -9,6 +9,14 @@ export default defineConfig({
   webServer: {
     command: "npm run dev -- --port 4173",
     url: "http://127.0.0.1:4173",
+    // Always run against demo data: the suite submits a report, which must never
+    // reach the real project configured in a developer's .env.local.
+    env: {
+      VITE_SUPABASE_URL: "",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "",
+      VITE_SUPABASE_ANON_KEY: "",
+      VITE_ADMIN_FUNCTION_URL: ""
+    },
     reuseExistingServer: !process.env.CI
   },
   use: {
