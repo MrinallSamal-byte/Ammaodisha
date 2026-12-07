@@ -200,3 +200,4 @@ One docs-only improvement per PR during December 2026:
 - [Internationalisation service — accessibility checklist](docs/dec-2026-notes/049-internationalisation-service-accessibility-checklist.md) (2026-12-07)
 - [My Reports tracking — accessibility checklist](docs/dec-2026-notes/050-my-reports-tracking-accessibility-checklist.md) (2026-12-07)
 - [Report image handling — accessibility checklist](docs/dec-2026-notes/051-report-image-handling-accessibility-checklist.md) (2026-12-07)
+- [Share flows — accessibility checklist](docs/dec-2026-notes/052-share-flows-accessibility-checklist.md) (2026-12-07)
