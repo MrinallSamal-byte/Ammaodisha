@@ -212,3 +212,4 @@ One docs-only improvement per PR during December 2026:
 - [Map view component — testing notes](docs/dec-2026-notes/061-map-view-component-testing-notes.md) (2026-12-08)
 - [Public reporting app — testing notes](docs/dec-2026-notes/062-public-reporting-app-testing-notes.md) (2026-12-08)
 - [Admin panel — testing notes](docs/dec-2026-notes/063-admin-panel-testing-notes.md) (2026-12-08)
+- [Error boundary — testing notes](docs/dec-2026-notes/064-error-boundary-testing-notes.md) (2026-12-09)
