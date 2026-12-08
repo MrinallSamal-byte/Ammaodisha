@@ -207,3 +207,4 @@ One docs-only improvement per PR during December 2026:
 - [Supabase health check script — accessibility checklist](docs/dec-2026-notes/056-supabase-health-check-script-accessibility-checklist.md) (2026-12-08)
 - [Ward and boundary data — accessibility checklist](docs/dec-2026-notes/057-ward-and-boundary-data-accessibility-checklist.md) (2026-12-08)
 - [Service worker and PWA cache — accessibility checklist](docs/dec-2026-notes/058-service-worker-and-pwa-cache-accessibility-checklist.md) (2026-12-08)
+- [PWA manifest — accessibility checklist](docs/dec-2026-notes/059-pwa-manifest-accessibility-checklist.md) (2026-12-08)
