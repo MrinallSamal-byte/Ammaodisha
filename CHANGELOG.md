@@ -62,3 +62,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-08: Add supabase health check script accessibility checklist note (Dec 2026 docs #056).
 - 2026-12-08: Add ward and boundary data accessibility checklist note (Dec 2026 docs #057).
 - 2026-12-08: Add service worker and pwa cache accessibility checklist note (Dec 2026 docs #058).
+- 2026-12-08: Add pwa manifest accessibility checklist note (Dec 2026 docs #059).
