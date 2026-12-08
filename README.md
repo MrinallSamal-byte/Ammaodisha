@@ -209,3 +209,4 @@ One docs-only improvement per PR during December 2026:
 - [Service worker and PWA cache — accessibility checklist](docs/dec-2026-notes/058-service-worker-and-pwa-cache-accessibility-checklist.md) (2026-12-08)
 - [PWA manifest — accessibility checklist](docs/dec-2026-notes/059-pwa-manifest-accessibility-checklist.md) (2026-12-08)
 - [Playwright end-to-end tests — accessibility checklist](docs/dec-2026-notes/060-playwright-end-to-end-tests-accessibility-checklist.md) (2026-12-08)
+- [Map view component — testing notes](docs/dec-2026-notes/061-map-view-component-testing-notes.md) (2026-12-08)
