@@ -71,3 +71,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-09: Add backend service layer testing notes note (Dec 2026 docs #065).
 - 2026-12-09: Add duplicate report detection testing notes note (Dec 2026 docs #066).
 - 2026-12-09: Add report escalation rules testing notes note (Dec 2026 docs #067).
+- 2026-12-09: Add geolocation helpers testing notes note (Dec 2026 docs #068).
