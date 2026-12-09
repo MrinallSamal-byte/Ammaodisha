@@ -75,3 +75,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-09: Add internationalisation service testing notes note (Dec 2026 docs #069).
 - 2026-12-09: Add my reports tracking testing notes note (Dec 2026 docs #070).
 - 2026-12-09: Add report image handling testing notes note (Dec 2026 docs #071).
+- 2026-12-09: Add share flows testing notes note (Dec 2026 docs #072).
