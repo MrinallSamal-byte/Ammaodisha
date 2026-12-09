@@ -214,3 +214,4 @@ One docs-only improvement per PR during December 2026:
 - [Admin panel — testing notes](docs/dec-2026-notes/063-admin-panel-testing-notes.md) (2026-12-08)
 - [Error boundary — testing notes](docs/dec-2026-notes/064-error-boundary-testing-notes.md) (2026-12-09)
 - [Backend service layer — testing notes](docs/dec-2026-notes/065-backend-service-layer-testing-notes.md) (2026-12-09)
+- [Duplicate report detection — testing notes](docs/dec-2026-notes/066-duplicate-report-detection-testing-notes.md) (2026-12-09)
