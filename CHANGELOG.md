@@ -72,3 +72,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-09: Add duplicate report detection testing notes note (Dec 2026 docs #066).
 - 2026-12-09: Add report escalation rules testing notes note (Dec 2026 docs #067).
 - 2026-12-09: Add geolocation helpers testing notes note (Dec 2026 docs #068).
+- 2026-12-09: Add internationalisation service testing notes note (Dec 2026 docs #069).
