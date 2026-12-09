@@ -76,3 +76,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-09: Add my reports tracking testing notes note (Dec 2026 docs #070).
 - 2026-12-09: Add report image handling testing notes note (Dec 2026 docs #071).
 - 2026-12-09: Add share flows testing notes note (Dec 2026 docs #072).
+- 2026-12-10: Add app limits and constants testing notes note (Dec 2026 docs #073).
