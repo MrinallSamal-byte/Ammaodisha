@@ -46,7 +46,10 @@ export function timeAgoI18n(
   if (hours < 24) return t("units.hoursAgo", { count: hours });
   const days = Math.floor(hours / 24);
   if (days === 1) return t("time.yesterday");
-  return t("units.daysAgo", { count: days });
+  if (days < 30) return t("units.daysAgo", { count: days });
+  const months = Math.floor(days / 30);
+  if (months < 12) return t("units.monthsAgo", { count: months });
+  return t("units.yearsAgo", { count: Math.floor(months / 12) });
 }
 
 /** Returns a short absolute date string like "Apr 5" or "Apr 5, 2024" for older dates. */

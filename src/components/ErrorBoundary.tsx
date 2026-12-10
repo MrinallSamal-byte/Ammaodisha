@@ -53,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           ଆପ୍ ଲୋଡ୍ ହେବାରେ ସମସ୍ୟା ହେଲା। ଦୟାକରି ପୁଣି ଥରେ ଚେଷ୍ଟା କରନ୍ତୁ।
         </p>
         <button type="button" style={buttonStyle} onClick={() => window.location.reload()}>
-          Reload
+          Reload / ପୁଣି ଲୋଡ୍ କରନ୍ତୁ
         </button>
       </div>
     );

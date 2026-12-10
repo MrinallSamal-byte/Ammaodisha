@@ -11,7 +11,9 @@ async function expectReportSheetOpen(page: Page) {
 
 async function getRuntimeReportPath(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: /Start using map/i }).click().catch(() => undefined);
+  // Short timeout: after a deep-link visit the intro is session-suppressed,
+  // so this button may legitimately be absent — don't burn the test budget.
+  await page.getByRole("button", { name: /Start using map/i }).click({ timeout: 3_000 }).catch(() => undefined);
   await page.getByRole("button", { name: /^List$/i }).click();
   await page.locator(".report-item").first().click();
   await expectReportSheetOpen(page);
@@ -25,7 +27,7 @@ test("public map shell loads", async ({ page }) => {
   await expect(page.getByRole("button", { name: /About Amma Odisha/i })).toBeVisible();
   // Report Garbage is exposed directly on mobile and as a QR handoff on desktop.
   const reportCtaVisible = await page
-    .getByRole("button", { name: "Report a garbage dump", exact: true })
+    .getByRole("button", { name: /^Report garbage — report a garbage dump$/i })
     .isVisible()
     .catch(() => false);
   const desktopQrCtaVisible = await page
@@ -38,6 +40,30 @@ test("public map shell loads", async ({ page }) => {
   await expect(page.getByLabel("Map cluster guidance")).toContainText("Grouped reports");
   await expect(page.getByLabel("Visible map report statistics")).toBeVisible();
   await expect(page.getByLabel("Map severity legend")).toContainText("Critical");
+});
+
+test("dismissing the intro does not stack the report coach on top of it", async ({ page }) => {
+  await pinEnglish(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Start using map/i }).click();
+  await expect(page.getByLabel("Map cluster guidance")).toBeVisible();
+  await expect(page.getByText(/Use the bottom button to add a garbage spot/i)).toHaveCount(0);
+});
+
+test("filter sheet does not duplicate the dock severity/status controls", async ({ page }) => {
+  await pinEnglish(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Start using map/i }).click().catch(() => undefined);
+  // Severity/status have one home: the quick-filter dock on the map.
+  await expect(page.getByLabel("Filter by severity")).toBeVisible();
+  await expect(page.getByLabel("Filter by status")).toBeVisible();
+  await page.getByRole("button", { name: /Open search and filters/i }).click();
+  const filterDialog = page.getByRole("dialog", { name: /Search and filter reports/i });
+  await expect(filterDialog.getByLabel("Filter by severity")).toHaveCount(0);
+  await expect(filterDialog.getByLabel("Filter by status")).toHaveCount(0);
+  // Filters apply live; the sheet's closing button is Done, not Apply.
+  await expect(filterDialog.getByRole("button", { name: /^Done$/i })).toBeVisible();
+  await expect(filterDialog.getByRole("button", { name: /^Apply$/i })).toHaveCount(0);
 });
 
 test("list mode exposes the issue feed", async ({ page }) => {
@@ -68,10 +94,12 @@ test("resolved-only map results guide users to list view", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Start using map/i }).click().catch(() => undefined);
   await page.getByLabel("Filter by status").selectOption("resolved");
-  await expect(page.getByText(/Only cleaned reports match/i)).toBeVisible();
+  // Guidance is either the empty-state copy or (when the basemap CDN is
+  // unreachable) the map error pill — both offer the same Open list action.
+  await expect(page.getByText(/Only cleaned reports match/i).or(page.getByText(/Map failed to load/i))).toBeVisible();
   await page.getByRole("button", { name: /Open list/i }).click();
   await expect(page.locator(".report-item").first()).toBeVisible();
-  await expect(page.locator(".report-item").first().locator(".status-chip")).toContainText("Resolved");
+  await expect(page.locator(".report-item").first().locator(".status-chip")).toContainText("Cleaned");
 });
 
 test("insights priority queue opens urgent reports", async ({ page }) => {
@@ -147,7 +175,7 @@ test("filtered list empty state can clear filters", async ({ page }) => {
   const filterDialog = page.getByRole("dialog", { name: /Search and filter reports/i });
   await filterDialog.getByLabel("Search reports").fill("zzzz-no-report-here");
   await expect(filterDialog.getByLabel("Active report filters")).toContainText("Search: zzzz-no-report-here");
-  await page.getByRole("button", { name: /^Apply$/i }).click();
+  await page.getByRole("button", { name: /^Done$/i }).click();
   await page.getByRole("button", { name: /^List$/i }).click();
   await expect(page.getByText(/No reports match your current filters/i)).toBeVisible();
   await page.getByRole("button", { name: /Clear filters/i }).click();
@@ -226,6 +254,33 @@ test("report form validates fields and confirms submission", async ({ page }) =>
   await expect(pendingRow).toContainText(/Ward \d+/);
 });
 
+test("browser Back asks before discarding a report draft", async ({ page }) => {
+  await pinEnglish(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Start using map/i }).click().catch(() => undefined);
+  await page.getByRole("button", { name: /Report a garbage dump/i }).first().click();
+  await expect(page.getByRole("heading", { name: /^Report Garbage$/i })).toBeVisible();
+
+  // Clean form: Back closes it silently (consumes the sentinel entry).
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: /^Report Garbage$/i })).toHaveCount(0);
+
+  // Dirty form: Back must ask, and Keep editing must preserve the draft.
+  await page.getByRole("button", { name: /Report a garbage dump/i }).first().click();
+  await page.getByPlaceholder(/Neighbourhood, market, colony/i).fill("Unit 4");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: /Discard this report/i })).toBeVisible();
+  await page.getByRole("button", { name: /Keep editing/i }).click();
+  await expect(page.getByPlaceholder(/Neighbourhood, market, colony/i)).toHaveValue("Unit 4");
+
+  // Back again asks again (sentinel re-pushed); Discard really closes.
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: /Discard this report/i })).toBeVisible();
+  await page.getByRole("button", { name: /^Discard$/i }).click();
+  await expect(page.getByRole("heading", { name: /^Report Garbage$/i })).toHaveCount(0);
+});
+
 test("deep links open contextual public sheets", async ({ page }) => {
   test.setTimeout(60_000);
 
@@ -233,13 +288,24 @@ test("deep links open contextual public sheets", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Ward 5" })).toBeVisible({ timeout: 30_000 });
 
   const reportPath = await getRuntimeReportPath(page);
+  await page.addInitScript(() => {
+    (window as unknown as { __openedUrls: string[] }).__openedUrls = [];
+    window.open = ((url?: string | URL) => {
+      (window as unknown as { __openedUrls: string[] }).__openedUrls.push(String(url ?? ""));
+      return null;
+    }) as typeof window.open;
+  });
   await page.goto(reportPath);
   await expectReportSheetOpen(page);
+  // Directions and calls go direct now — no preview dialog theatre.
   await page.getByRole("button", { name: /Get directions/i }).click();
-  await expect(page.getByRole("dialog", { name: /Open directions/i })).toContainText("Google Maps");
-  await page.getByRole("button", { name: /Not now/i }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __openedUrls: string[] }).__openedUrls.join(" ")))
+    .toContain("google.com/maps");
+  await expect(page.getByRole("dialog", { name: /Open directions/i })).toHaveCount(0);
   await page.getByRole("button", { name: /Call BMC/i }).click();
-  await expect(page.getByRole("dialog", { name: /^Call BMC$/i })).toContainText("start a phone call");
+  await expect(page.getByRole("dialog", { name: /^Call BMC$/i })).toHaveCount(0);
+  await expectReportSheetOpen(page);
 });
 
 test("admin login route loads", async ({ page }) => {

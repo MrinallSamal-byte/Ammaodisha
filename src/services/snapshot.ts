@@ -15,5 +15,16 @@ export function saveSnapshot(data: CivicData, savedAt = new Date().toISOString()
 
 export async function loadSnapshot(): Promise<CivicSnapshot | null> {
   const snapshot = await deviceGet<CivicSnapshot>(SNAPSHOT_KEY);
-  return snapshot?.data?.wards?.length && Array.isArray(snapshot.data.reports) ? snapshot : null;
+  const data = snapshot?.data;
+  // A legacy/corrupt snapshot missing shape-critical fields must fall
+  // through to the error screen, not crash PublicApp/MapView on read.
+  const valid =
+    !!data &&
+    Array.isArray(data.wards) &&
+    data.wards.length > 0 &&
+    Array.isArray(data.reports) &&
+    Array.isArray(data.representatives) &&
+    Array.isArray(data.wardBoundaries?.features) &&
+    Array.isArray(data.cityBoundary?.features);
+  return valid && snapshot ? snapshot : null;
 }

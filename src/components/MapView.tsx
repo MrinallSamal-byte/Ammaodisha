@@ -16,6 +16,9 @@ interface MapViewProps {
   focusWardNumber: number | null;
   focusRequestId: number;
   onMapReady?: () => void;
+  /** False while the parent shows the list view (map stays mounted, hidden). */
+  visible?: boolean;
+  onLoadError?: (failed: boolean) => void;
   onOpenList?: () => void;
   totalReportCount?: number;
 }
@@ -68,7 +71,13 @@ const WARD_LABEL_LAYER_ID = "wards-label";
 const CLUSTER_HINT_KEY = "nk_cluster_hint_seen";
 const FRESH_REPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAP_LEGEND_SEVERITIES: GarbageReport["severity"][] = ["small", "medium", "large", "massive"];
-const MOBILE_BREAKPOINT_PX = 768;
+/* Keep in step with the CSS sheet breakpoint (720px) so the map padding and
+   sheet layout never disagree in the 720–767px band. */
+const MOBILE_BREAKPOINT_PX = 720;
+
+function motionDuration(ms: number) {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
+}
 const HOVER_MOVE_THROTTLE_MS = 32;
 
 function shouldShowClusterHint() {
@@ -185,6 +194,8 @@ export function MapView({
   focusWardNumber,
   focusRequestId,
   onMapReady,
+  visible = true,
+  onLoadError,
   onOpenList,
   totalReportCount
 }: MapViewProps) {
@@ -200,13 +211,30 @@ export function MapView({
   const wardRenderDataRef = useRef<WardRenderCollection>({ type: "FeatureCollection", features: [] });
   const [mapReady, setMapReady] = useState(false);
   const [mapLoadError, setMapLoadError] = useState(false);
+  useEffect(() => {
+    onLoadError?.(mapLoadError);
+  }, [mapLoadError, onLoadError]);
+
+  // Keep-mounted-hidden: MapLibre measures a 0×0 canvas while display:none,
+  // so resize when we become visible again; the ResizeObserver covers
+  // viewport/orientation changes while visible.
+  useEffect(() => {
+    if (visible) mapRef.current?.resize();
+  }, [visible]);
+  useEffect(() => {
+    if (!mapReady) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => mapRef.current?.resize());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [mapReady]);
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const [showClusterHint, setShowClusterHint] = useState(shouldShowClusterHint);
   const [hoverWard, setHoverWard] = useState<HoverWard | null>(null);
   const [tapWardChip, setTapWardChip] = useState<TapWardChip | null>(null);
   useLang();
   const tapWardChipTimerRef = useRef<number | null>(null);
-  const tapWardNavigateTimerRef = useRef<number | null>(null);
   const reportPointData = useMemo(() => createReportPointData(reports, wardBoundaries), [reports, wardBoundaries]);
   const wardRenderData = useMemo(() => createWardRenderData(reports, wardBoundaries), [reports, wardBoundaries]);
   const coverageData = useMemo(() => createCoverageData(wardBoundaries, cityBoundary), [cityBoundary, wardBoundaries]);
@@ -451,7 +479,7 @@ export function MapView({
             if (!map || feature.geometry.type !== "Point") return;
             map.flyTo({
               center: feature.geometry.coordinates as [number, number],
-              duration: 600,
+              duration: motionDuration(600),
               zoom: Math.min(zoom + 1, 17)
             });
           });
@@ -469,21 +497,15 @@ export function MapView({
 
           const isMobile = window.innerWidth < MOBILE_BREAKPOINT_PX;
           if (isMobile) {
+            // Preview first: show the ward chip and let the user choose via
+            // its "View ward" button instead of force-navigating after 320ms.
             if (tapWardChipTimerRef.current != null) window.clearTimeout(tapWardChipTimerRef.current);
-            if (tapWardNavigateTimerRef.current != null) window.clearTimeout(tapWardNavigateTimerRef.current);
             setTapWardChip({
               wardName: String(feature?.properties?.ward_name ?? `Ward ${wardNumber}`),
               wardNumber,
               activeReportCount: Number(feature?.properties?.report_count ?? 0)
             });
-            tapWardChipTimerRef.current = window.setTimeout(() => setTapWardChip(null), 3000);
-            tapWardNavigateTimerRef.current = window.setTimeout(() => {
-              tapWardNavigateTimerRef.current = null;
-              if (tapWardChipTimerRef.current != null) window.clearTimeout(tapWardChipTimerRef.current);
-              tapWardChipTimerRef.current = null;
-              setTapWardChip(null);
-              onSelectWardRef.current(wardNumber);
-            }, 320);
+            tapWardChipTimerRef.current = window.setTimeout(() => setTapWardChip(null), 6000);
           } else {
             onSelectWardRef.current(wardNumber);
           }
@@ -544,10 +566,6 @@ export function MapView({
         window.clearTimeout(tapWardChipTimerRef.current);
         tapWardChipTimerRef.current = null;
       }
-      if (tapWardNavigateTimerRef.current != null) {
-        window.clearTimeout(tapWardNavigateTimerRef.current);
-        tapWardNavigateTimerRef.current = null;
-      }
     };
   }, [coverageData, mapRetryNonce, wardBoundaries]);
 
@@ -564,7 +582,7 @@ export function MapView({
   }, [mapReady, wardRenderData]);
 
   useEffect(() => {
-    if (!mapReady) return;
+    if (!mapReady || !visible) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => {
       const map = mapRef.current;
@@ -574,12 +592,13 @@ export function MapView({
       map.setPaintProperty(PRIORITY_REPORT_LAYER_ID, "circle-opacity", 0.18 * (1 - progress));
     }, 120);
     return () => window.clearInterval(timer);
-  }, [mapReady]);
+  }, [mapReady, visible]);
 
   useEffect(() => {
     const map = mapRef.current;
     // `mapReady` is a dependency so a ward deep link still zooms once the map loads.
-    if (!map || !mapReady || focusWardNumber == null) return;
+    // `visible` defers the fit while the list view covers the (0×0) map.
+    if (!map || !mapReady || !visible || focusWardNumber == null) return;
 
     const feature = wardBoundaries.features.find(
       (item) => Number(item.properties?.ward_number) === focusWardNumber
@@ -593,14 +612,14 @@ export function MapView({
     map.fitBounds(
       bounds,
       {
-        duration: 700,
+        duration: motionDuration(700),
         maxZoom: 14.5,
         padding: isMobile
           ? { top: 28, right: 20, bottom: 190, left: 20 }
           : { top: 36, right: 56, bottom: 220, left: 56 }
       }
     );
-  }, [focusWardNumber, focusRequestId, mapReady, wardBoundaries]);
+  }, [focusWardNumber, focusRequestId, mapReady, visible, wardBoundaries]);
 
   function handleMapRetry() {
     setMapLoadError(false);
@@ -609,7 +628,7 @@ export function MapView({
   }
 
   return (
-    <div className="map-shell" aria-label={t("aria.mapRegion")}>
+    <div className="map-shell" role="region" aria-label={t("aria.mapRegion")}>
       <div className="map-canvas" ref={containerRef} />
       {mapLoadError && (
         <div className="map-shell map-loading-shell" role="alert">
@@ -639,6 +658,10 @@ export function MapView({
             {t(`severity.${severityKey}`)}
           </em>
         ))}
+        <em>
+          <i className="map-legend-cluster" aria-hidden="true" />
+          {t("map.clusterLegend")}
+        </em>
       </div>
       {hoverWard && (
         <div className="map-ward-tooltip" aria-hidden="true">
@@ -653,9 +676,8 @@ export function MapView({
           <em>{t("map.reportsCount", { count: hoverWard.reportCount })}</em>
         </div>
       )}
-      <span className="sr-only" aria-live="polite">
-        {hoverWard ? `${hoverWard.wardName}, ${t("ward.label", { ward: hoverWard.wardNumber })}` : ""}
-      </span>
+      {/* No hover live-region: mousemove would stream ward names at SR
+          users (throttled to 32ms). The same data is in the List view. */}
       {tapWardChip && (
         <div className="map-ward-tap-chip" aria-live="polite" aria-atomic="true">
           <strong>{tapWardChip.wardName || t("ward.label", { ward: tapWardChip.wardNumber })}</strong>
@@ -664,6 +686,19 @@ export function MapView({
               ? t("map.oneActiveReport", { count: tapWardChip.activeReportCount })
               : t("map.manyActiveReports", { count: tapWardChip.activeReportCount })}
           </em>
+          <button
+            type="button"
+            className="map-ward-tap-chip-action"
+            onClick={() => {
+              if (tapWardChipTimerRef.current != null) window.clearTimeout(tapWardChipTimerRef.current);
+              tapWardChipTimerRef.current = null;
+              const wardNumber = tapWardChip.wardNumber;
+              setTapWardChip(null);
+              onSelectWard(wardNumber);
+            }}
+          >
+            {t("map.viewWard")}
+          </button>
         </div>
       )}
       {showClusterHint && (

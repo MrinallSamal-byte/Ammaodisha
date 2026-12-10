@@ -7,6 +7,7 @@ import type {
   AdminQueuePage,
   AdminStats,
   Backend,
+  BulkModerateOptions,
   CityBoundaryFeatureCollection,
   CivicData,
   GarbageReport,
@@ -35,6 +36,20 @@ const PUBLIC_REPORT_EVENTS_TABLE = "public_report_change_events";
 const ADMIN_QUEUE_EVENTS_TABLE = "admin_queue_change_events";
 const ADMIN_REQUEST_TIMEOUT_MS = 20000;
 const ADMIN_QUEUE_PAGE_SIZE = 50;
+
+/** Membership fingerprint for offset-paginated queue reads (see AdminQueuePage). */
+export function queueVersionOf(rows: Pick<GarbageReport, "id" | "created_at">[]): string {
+  let hash = 0;
+  let maxCreated = "";
+  for (const row of rows) {
+    const id = String(row.id);
+    for (let index = 0; index < id.length; index += 1) {
+      hash = (hash * 31 + id.charCodeAt(index)) | 0;
+    }
+    if (row.created_at > maxCreated) maxCreated = row.created_at;
+  }
+  return `${rows.length}:${hash}:${maxCreated}`;
+}
 const PUBLIC_REPORT_COLUMNS = [
   "id",
   "latitude",
@@ -671,7 +686,11 @@ async function compressImage(
     quality: number;
   }
 ): Promise<File> {
-  if (!file.type.startsWith("image/") || file.type.includes("heic") || file.type.includes("heif")) return file;
+  // HEIC/HEIF: let the browser try to decode below (Safari can, converting
+  // to JPEG via canvas); browsers that cannot decode fall back to the
+  // original file via onerror. The UI probes HEIC at pick time and blocks
+  // undecodable files with a clear message before upload.
+  if (!file.type.startsWith("image/")) return file;
 
   return new Promise((resolve) => {
     const image = new Image();
@@ -796,6 +815,7 @@ class LocalBackend implements Backend {
         cityBoundary,
         wardBoundaries,
         representatives,
+        reportsTruncated: false,
         reports: applyReportImageReplacements(
           normalizeReportsForBhubaneswar(mergeLocalReports(reports), wards, wardBoundaries, cityBoundary),
           replacementImages
@@ -914,6 +934,16 @@ class LocalBackend implements Backend {
     return fileToUploadResult(file, options);
   }
 
+  async deleteReportPhoto(_url: string) {
+    void _url;
+    // Local photos are data URLs held in localStorage merges; nothing to
+    // delete server-side.
+  }
+
+  reportsTruncated() {
+    return false;
+  }
+
   async adminStats(adminKey: string) {
     this.assertAdmin(adminKey);
     const reports = (await this.loadCivicData()).reports;
@@ -930,15 +960,22 @@ class LocalBackend implements Backend {
     const queueSource = (await this.loadCivicData())
       .reports
       .filter((report) => report.moderation_status === status)
-      .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
+      .sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
     const reports = queueSource.slice(offset, offset + ADMIN_QUEUE_PAGE_SIZE);
-    return { reports, hasMore: queueSource.length > offset + ADMIN_QUEUE_PAGE_SIZE };
+    return {
+      reports,
+      hasMore: queueSource.length > offset + ADMIN_QUEUE_PAGE_SIZE,
+      queueVersion: queueVersionOf(queueSource)
+    };
   }
 
   async moderateReport(adminKey: string, reportId: string, status: ModerationStatus, options?: ModerateReportOptions) {
     this.assertAdmin(adminKey);
     const report = (await this.loadCivicData()).reports.find((item) => item.id === reportId);
     if (!report) throw new Error("Report not found");
+    if (options?.expectedStatus && report.moderation_status !== options.expectedStatus) {
+      throw new Error("This report was already moderated by someone else. Refresh the queue.");
+    }
     upsertLocalReports([
       {
         ...report,
@@ -953,11 +990,15 @@ class LocalBackend implements Backend {
     this.data = undefined;
   }
 
-  async bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus) {
+  async bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus, options?: BulkModerateOptions) {
     // Single read-modify-write pass for efficiency.
     this.assertAdmin(adminKey);
     const idSet = new Set(reportIds);
     const reports = (await this.loadCivicData()).reports;
+    if (options?.expectedStatus) {
+      const conflict = reports.some((r) => idSet.has(r.id) && r.moderation_status !== options.expectedStatus);
+      if (conflict) throw new Error("Some reports were already moderated by someone else. Refresh the queue.");
+    }
     const now = new Date().toISOString();
     const updated = reports
       .filter((r) => idSet.has(r.id))
@@ -1009,6 +1050,7 @@ const EMPTY_CITY_BOUNDARY: CityBoundaryFeatureCollection = { type: "FeatureColle
 class SupabaseBackend extends LocalBackend {
   private client: SupabaseClient;
   private fallback = new LocalBackend();
+  private reportsTruncatedFlag = false;
 
   constructor() {
     super();
@@ -1097,24 +1139,31 @@ class SupabaseBackend extends LocalBackend {
       representatives: safeRepresentatives,
       // Live Supabase coordinates are authoritative — no relocation pass.
       reports,
+      reportsTruncated: this.reportsTruncatedFlag,
       wardBoundaries
     };
   }
 
   override async fetchReports() {
+    // Fetch one past the cap so truncation can be detected and surfaced
+    // instead of silently hiding older reports.
     let query = this.client
       .from(PUBLIC_REPORTS_VIEW)
       .select(PUBLIC_REPORT_COLUMNS)
       .order("created_at", { ascending: false })
-      .limit(500);
+      .order("id", { ascending: false })
+      .limit(501);
     if (!IS_STAGING) query = query.eq("is_test", false);
     const supabaseResult = await query;
-    const supabaseReports = (supabaseResult.data ?? []) as unknown as GarbageReport[];
+    const supabaseReports = ((supabaseResult.data ?? []) as unknown as GarbageReport[]).slice(0, 500);
     // Never substitute the bundled demo reports for real ones on an outage: they
     // would be shown to the public as genuine complaints.
     if (supabaseResult.error && !isMissingPublicReportSurface(supabaseResult.error)) {
       throw new Error(`Could not load reports: ${supabaseResult.error.message}`);
     }
+    // Only a successful fetch may update the flag — a failed fetch must not
+    // clear a previously-true truncation state.
+    this.reportsTruncatedFlag = !supabaseResult.error && (supabaseResult.data?.length ?? 0) > 500;
 
     // Only merge upvote counts for Supabase reports (local seed data already has counts).
     // A flaky count read degrades to the persisted upvote_count instead of failing the load.
@@ -1249,8 +1298,9 @@ class SupabaseBackend extends LocalBackend {
       "updated_at",
       "moderation_metadata"
     ]) {
-      const value = result[key];
-      if (value !== undefined && value !== null) delta[key] = value;
+      // Include explicit nulls: the RPC returns cleared fields as null, and
+      // dropping them would resurrect the previous proof's values in the UI.
+      if (key in result) delta[key] = result[key];
     }
     if (!delta.moderation_metadata) {
       // The RPC doesn't return metadata; mirror exactly what it writes server-side
@@ -1353,7 +1403,12 @@ class SupabaseBackend extends LocalBackend {
         : [];
     const reports = rawReports.map(normalizeReport);
     const serverHasMore = (response as { hasMore?: unknown } | null)?.hasMore;
-    return { reports, hasMore: typeof serverHasMore === "boolean" ? serverHasMore : reports.length === ADMIN_QUEUE_PAGE_SIZE };
+    const serverQueueVersion = (response as { queueVersion?: unknown } | null)?.queueVersion;
+    return {
+      reports,
+      hasMore: typeof serverHasMore === "boolean" ? serverHasMore : reports.length === ADMIN_QUEUE_PAGE_SIZE,
+      queueVersion: typeof serverQueueVersion === "string" ? serverQueueVersion : undefined
+    };
   }
 
   override async moderateReport(
@@ -1364,11 +1419,60 @@ class SupabaseBackend extends LocalBackend {
   ) {
     const body: Record<string, unknown> = { reportId, decision: status };
     if (options?.rejectionReason) body.rejection_reason = options.rejectionReason;
-    await this.callAdmin(adminKey, "moderate", body);
+    if (options?.expectedStatus) body.expectedStatus = options.expectedStatus;
+    const result = await this.callAdmin<{ success?: boolean; conflict?: boolean }>(adminKey, "moderate", body);
+    if (result?.conflict) throw new Error("This report was already moderated by someone else. Refresh the queue.");
   }
 
-  override async bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus) {
-    await this.callAdmin(adminKey, "bulk", { reportIds, decision });
+  override async bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus, options?: BulkModerateOptions) {
+    const body: Record<string, unknown> = { reportIds, decision };
+    if (options?.expectedStatus) body.expectedStatus = options.expectedStatus;
+    const result = await this.callAdmin<{ success?: boolean; conflicts?: string[] }>(adminKey, "bulk", body);
+    if (result?.conflicts?.length) {
+      throw new Error("Some reports were already moderated by someone else. Refresh the queue.");
+    }
+  }
+
+  override reportsTruncated() {
+    return this.reportsTruncatedFlag;
+  }
+
+  override async deleteReportPhoto(url: string) {
+    // Anon storage DELETE is denied by schema (insert-only bucket), so the
+    // edge function performs a reference-checked cleanup instead: it only
+    // removes objects no report row references and older than two minutes.
+    // A just-uploaded orphan therefore answers tooFresh — retry once after
+    // the guard window (best-effort; the timer dies with the page).
+    const attempt = async (allowRetry: boolean): Promise<void> => {
+      try {
+        const base = adminFunctionUrl || `${supabaseUrl}/functions/v1/admin-moderation`;
+        const response = await fetch(`${base}?action=delete_photo`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: supabaseAnonKey!,
+            Authorization: `Bearer ${supabaseAnonKey}`
+          },
+          body: JSON.stringify({ url })
+        });
+        if (!response.ok) {
+          console.warn("Orphan photo cleanup failed:", response.status);
+          return;
+        }
+        const body = (await response.json().catch(() => null)) as { tooFresh?: boolean } | null;
+        if (body?.tooFresh && allowRetry) {
+          globalThis.setTimeout(() => void attempt(false), 125_000);
+        }
+      } catch (error) {
+        if (allowRetry) {
+          globalThis.setTimeout(() => void attempt(false), 125_000);
+        } else {
+          // Best-effort orphan cleanup: never fail the caller over it.
+          console.warn("Orphan photo cleanup failed:", error);
+        }
+      }
+    };
+    await attempt(true);
   }
 
   override async swapDuplicate(adminKey: string, reportId: string, existingId: string) {
@@ -1407,7 +1511,7 @@ class SupabaseBackend extends LocalBackend {
     const connect = () => {
       if (disposed) return;
       connection += 1;
-      channel = this.client
+      const thisChannel = this.client
         .channel(`${channelName}:${connection}`)
         .on(
           "postgres_changes",
@@ -1415,13 +1519,13 @@ class SupabaseBackend extends LocalBackend {
           () => void callback()
         )
         .subscribe((status) => {
-          if (disposed) return;
+          if (disposed || channel !== thisChannel) return;
           if (status === "SUBSCRIBED") {
             attempt = 0;
             onStatus?.("live");
             return;
           }
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
             onStatus?.("reconnecting");
             if (timer || disposed) return;
             const delay = Math.min(30000, 1000 * 2 ** attempt);
@@ -1435,6 +1539,7 @@ class SupabaseBackend extends LocalBackend {
             }, delay);
           }
         });
+      channel = thisChannel;
     };
 
     const handleOnline = () => {

@@ -51,7 +51,11 @@ export function canSubmitReport(now = Date.now()) {
   const entries = readNumberArray(SPAM_KEY);
   const cutoff = now - 86_400_000;
   const recent = entries.filter((entry) => entry > cutoff);
-  return { allowed: recent.length < MAX_REPORTS_PER_DAY, remaining: MAX_REPORTS_PER_DAY - recent.length, total: MAX_REPORTS_PER_DAY };
+  return {
+    allowed: recent.length < MAX_REPORTS_PER_DAY,
+    remaining: Math.max(0, MAX_REPORTS_PER_DAY - recent.length),
+    total: MAX_REPORTS_PER_DAY
+  };
 }
 
 export function recordSubmission(now = Date.now()) {

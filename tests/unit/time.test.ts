@@ -110,10 +110,11 @@ describe("timeAgoI18n", () => {
     expect(timeAgoI18n(isoAgo(3 * HOUR), t)).toBe("units.hoursAgo=3");
     expect(timeAgoI18n(isoAgo(DAY + 60_000), t)).toBe("time.yesterday");
     expect(timeAgoI18n(isoAgo(10 * DAY), t)).toBe("units.daysAgo=10");
+    expect(timeAgoI18n(isoAgo(45 * DAY), t)).toBe("units.monthsAgo=1");
   });
 
-  it("keeps day counts beyond a year instead of switching to years", () => {
-    expect(timeAgoI18n(isoAgo(400 * DAY), t)).toBe("units.daysAgo=400");
+  it("switches to months and years for older reports, matching timeAgo", () => {
+    expect(timeAgoI18n(isoAgo(400 * DAY), t)).toBe("units.yearsAgo=1");
   });
 
   it("accepts dates and timestamps", () => {

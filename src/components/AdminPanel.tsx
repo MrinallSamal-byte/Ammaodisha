@@ -70,11 +70,12 @@ const REJECT_PRESETS = ["Spam", "Duplicate", "Unverifiable photo", "Wrong locati
 type StatsDelta = Partial<Record<"total" | ModerationStatus, number>>;
 type UndoEntry = { report: GarbageReport; index: number; tab: ModerationStatus };
 
-function parseQueuePayload(payload: { reports: GarbageReport[]; hasMore: boolean }): {
+function parseQueuePayload(payload: { reports: GarbageReport[]; hasMore: boolean; queueVersion?: string }): {
   reports: GarbageReport[];
   hasMore: boolean;
+  queueVersion?: string;
 } {
-  return { reports: payload.reports ?? [], hasMore: Boolean(payload.hasMore) };
+  return { reports: payload.reports ?? [], hasMore: Boolean(payload.hasMore), queueVersion: payload.queueVersion };
 }
 
 function composeReason(preset: string, note: string) {
@@ -105,6 +106,10 @@ export function AdminPanel() {
   const [loginError, setLoginError] = useState("");
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [list, setList] = useState<GarbageReport[]>([]);
+  const queueListRef = useRef<GarbageReport[]>([]);
+  useEffect(() => {
+    queueListRef.current = list;
+  }, [list]);
   const [hasMore, setHasMore] = useState(false);
   const [offset, setOffset] = useState(0);
   const [activeTab, setActiveTab] = useState<ModerationStatus>("flagged");
@@ -152,16 +157,91 @@ export function AdminPanel() {
         setOffset(0);
         setFocusIndex(-1);
         setRejectPopoverId(null);
+        setUndoEntry(null);
       }
       try {
         const [page, nextStats] = await Promise.all([fetchQueuePage(key, 0, status), backend.adminStats(key)]);
         if (activeTabRef.current === status) {
           if (options.silent && page.hasMore) {
-            // Realtime/poll refresh only reconciles page 0; deeper pages stay loaded.
-            setList((current) => {
-              const freshIds = new Set(page.reports.map((report) => report.id));
-              return [...page.reports, ...current.filter((report) => !freshIds.has(report.id))];
-            });
+            const loadedCount = queueListRef.current.length;
+            const pageSize = Math.max(1, page.reports.length);
+            if (loadedCount >= pageSize) {
+              // Rows beyond page 1 are loaded: a page-0-only merge would
+              // strand rows moderated elsewhere (stale cards) and misalign
+              // the offset, skipping unseen reports. Refetch every loaded
+              // page and replace with server truth (silent: no skeleton).
+              const all = [...page.reports];
+              const seenIds = new Set(all.map((report) => report.id));
+              let lastHasMore: boolean = page.hasMore;
+              // Stride by pageSize-1 so every transition overlaps by one
+              // row. Exactly one duplicate per fetch is expected; anything
+              // else means the queue mutated between fetches (a fetched row
+              // deleted → 0 duplicates, a head insertion → 2) and offsets
+              // can no longer be trusted — abort and let the next refresh
+              // reconcile instead of dropping/skipping a row.
+              const extraFetches = loadedCount > pageSize ? Math.ceil((loadedCount - pageSize) / (pageSize - 1)) : 0;
+              const queueToken = page.queueVersion;
+              for (let pageIndex = 1; pageIndex <= extraFetches; pageIndex += 1) {
+                const extra = await fetchQueuePage(key, pageIndex * (pageSize - 1), status);
+                // Membership changed between fetches (insert/delete/flip):
+                // offsets can no longer be trusted — abort. This catches
+                // net-zero pairs that per-fetch anchor checks cannot see.
+                if (queueToken !== undefined && extra.queueVersion !== queueToken) return;
+                const prevLastId = all[all.length - 1]?.id;
+                let duplicateCount = 0;
+                for (const report of extra.reports) {
+                  if (seenIds.has(report.id)) {
+                    duplicateCount += 1;
+                  } else {
+                    seenIds.add(report.id);
+                    all.push(report);
+                  }
+                }
+                lastHasMore = extra.hasMore;
+                // The overlap row must be FIRST in the fetch (anchor), not
+                // merely present: an insertion exactly at the offset would
+                // otherwise pass the count check with corrupted order, and
+                // a net-zero delete+insert would pass it with a stale row.
+                if (extra.reports.length === 0 || duplicateCount !== 1 || extra.reports[0]?.id !== prevLastId) return;
+                if (!extra.hasMore) break;
+              }
+              // The moderator may have switched tabs while pages were in
+              // flight — never write the old tab's rows under the new tab.
+              if (activeTabRef.current !== status) return;
+              // The list itself changed under the loop (Load-more appends or
+              // approvals): abort and let the next refresh reconcile.
+              if (queueListRef.current.length !== loadedCount) return;
+              // Final token check on the head window: catches membership
+              // changes landing after the last stride fetch. Only a
+              // mutation after this fetch can still slip through — a
+              // ~1-RTT window that self-heals on the next refresh.
+              if (queueToken !== undefined) {
+                const head = await fetchQueuePage(key, 0, status);
+                if (head.queueVersion !== queueToken) return;
+                // The edge computes rows and token in two queries; a
+                // mutation between them makes token0 post-mutation while
+                // page0 rows are pre-mutation. Comparing head ids (fetched
+                // atomically-enough later) against page0 catches that gap.
+                // Length equality matters: a suffix shrink makes head a
+                // strict prefix of page and every() vacuously true.
+                if (head.reports.length !== page.reports.length) return;
+                if (!head.reports.every((report, index) => page.reports[index]?.id === report.id)) return;
+                if (activeTabRef.current !== status) return;
+                if (queueListRef.current.length !== loadedCount) return;
+              }
+              // Never silently expand beyond what was loaded.
+              const bounded = all.slice(0, loadedCount);
+              setList(bounded);
+              setOffset(bounded.length);
+              setHasMore(lastHasMore || all.length > bounded.length);
+            } else {
+              // Everything loaded fits inside the page just fetched, so that
+              // page is the server truth. Merging would keep rows moderated
+              // elsewhere and push the offset past reports not yet seen.
+              setList(page.reports);
+              setOffset(page.reports.length);
+              setHasMore(page.hasMore);
+            }
           } else {
             // The whole queue fits on one page: replace, so reports moderated
             // elsewhere drop out instead of lingering.
@@ -186,18 +266,27 @@ export function AdminPanel() {
 
   const loadMore = async () => {
     if (loadingMore || !hasMore) return;
+    const tabAtCall = activeTab;
     setLoadingMore(true);
     setActionError("");
     try {
-      const page = await fetchQueuePage(adminKey, offset, activeTab);
+      const page = await fetchQueuePage(adminKey, offset, tabAtCall);
+      // Tab switched while in flight: never append the old tab's rows.
+      if (activeTabRef.current !== tabAtCall) return;
       setList((current) => {
         const knownIds = new Set(current.map((report) => report.id));
-        return [...current, ...page.reports.filter((report) => !knownIds.has(report.id))];
+        const appended = page.reports.filter((report) => !knownIds.has(report.id));
+        const next = [...current, ...appended];
+        // Offset = resulting list length: an absolute value from the fetched
+        // offset would lose decrements from approvals made mid-flight.
+        setOffset(next.length);
+        return next;
       });
       setHasMore(page.hasMore);
-      setOffset((current) => current + page.reports.length);
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "Failed to load more reports.");
+      if (activeTabRef.current === tabAtCall) {
+        setActionError(caught instanceof Error ? caught.message : "Failed to load more reports.");
+      }
     } finally {
       setLoadingMore(false);
     }
@@ -214,9 +303,14 @@ export function AdminPanel() {
       setStats(nextStats);
       setIsLoggedIn(true);
       await loadQueue(activeTab, key);
-    } catch {
+    } catch (caught) {
       removeSessionValue(SESSION_KEY);
-      setLoginError("That admin key did not work. Check the key and try again.");
+      const message = caught instanceof Error ? caught.message.toLowerCase() : "";
+      setLoginError(
+        ["timed out", "timeout", "fetch", "network", "unavailable", "failed to load"].some((needle) => message.includes(needle))
+          ? "Couldn't reach the moderation service. Check your connection and try again."
+          : "That admin key did not work. Check the key and try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -234,8 +328,9 @@ export function AdminPanel() {
       setIsLoggedIn(true);
       return loadQueue("flagged", key);
     }).catch(() => {
-      // Key is stale — remove it and show the login form.
+      // Key is stale — remove it and explain why the login form is showing.
       removeSessionValue(SESSION_KEY);
+      setLoginError("Your session has expired. Please log in again.");
     });
   // loadQueue is stable enough for a one-time mount effect; the key is passed
   // explicitly so there is no stale-closure risk here.
@@ -248,8 +343,9 @@ export function AdminPanel() {
       setBusyId(report.id);
       setActionError("");
       try {
-        await backend.moderateReport(adminKey, report.id, "approved");
+        await backend.moderateReport(adminKey, report.id, "approved", { expectedStatus: activeTab });
         setList((current) => current.filter((item) => item.id !== report.id));
+        setOffset((current) => Math.max(0, current - 1));
         setFocusIndex((current) => (current >= list.length - 1 ? list.length - 2 : current));
         adjustStats(activeTab === "rejected" ? { rejected: -1, approved: 1 } : { flagged: -1, approved: 1 });
         refreshStatsSilently(adminKey);
@@ -268,13 +364,19 @@ export function AdminPanel() {
     setActionError("");
     const index = list.findIndex((item) => item.id === report.id);
     try {
-      await backend.moderateReport(adminKey, report.id, "rejected", reason ? { rejectionReason: reason } : undefined);
+      await backend.moderateReport(
+        adminKey,
+        report.id,
+        "rejected",
+        reason ? { rejectionReason: reason, expectedStatus: activeTab } : { expectedStatus: activeTab }
+      );
       setRejectPopoverId(null);
       // Rejecting a cleanup proof keeps the report itself approved and discards
       // the pending-cleanup state server-side, so there is nothing to undo.
       const isCleanupProof = report.moderation_metadata?.cleanup_pending === true;
       setUndoEntry(isCleanupProof ? null : { report, index: index < 0 ? 0 : index, tab: activeTab });
       setList((current) => current.filter((item) => item.id !== report.id));
+      setOffset((current) => Math.max(0, current - 1));
       setFocusIndex((current) => (current >= list.length - 1 ? list.length - 2 : current));
       adjustStats(
         isCleanupProof
@@ -299,13 +401,14 @@ export function AdminPanel() {
     try {
       // Put the report back where it was. Approving here would publish a report
       // that was only ever waiting for review.
-      await backend.moderateReport(adminKey, entry.report.id, entry.tab);
+      await backend.moderateReport(adminKey, entry.report.id, entry.tab, { expectedStatus: "rejected" });
       if (entry.tab === activeTabRef.current) {
         setList((current) => {
           const next = current.filter((item) => item.id !== entry.report.id);
           next.splice(Math.min(entry.index, next.length), 0, entry.report);
           return next;
         });
+        setOffset((current) => current + 1);
       }
       adjustStats(entry.tab === "approved" ? { rejected: -1, approved: 1 } : { rejected: -1, flagged: 1 });
       refreshStatsSilently(adminKey);
@@ -318,23 +421,69 @@ export function AdminPanel() {
   const approveAll = async () => {
     const ids = list.map((report) => report.id);
     if (!ids.length) return;
-    if (!window.confirm(`Approve all ${ids.length} flagged reports?`)) return;
+    if (!window.confirm(`Approve the ${ids.length} loaded flagged reports?${hasMore ? " More are still queued after these." : ""}`)) return;
     setBulkBusy(true);
     setActionError("");
     try {
-      await backend.bulkModerate(adminKey, ids, "approved");
-      setList([]);
+      await backend.bulkModerate(adminKey, ids, "approved", { expectedStatus: activeTab });
+      // Refetch page 0 so list/offset/hasMore/stats all reflect the server
+      // queue again — clearing locally would strand the offset past the
+      // remaining reports.
       setFocusIndex(-1);
-      adjustStats({ flagged: -ids.length, approved: ids.length });
-      refreshStatsSilently(adminKey);
+      await loadQueue(activeTab, adminKey);
     } catch (caught) {
       setActionError(caught instanceof Error ? caught.message : "Bulk approve failed. Please try again.");
+      // Partial conflicts may have applied server-side; reconcile the list.
+      void loadQueue(activeTab, adminKey, { silent: true });
     } finally {
       setBulkBusy(false);
     }
   };
 
+  const swapDuplicateAction = async (report: GarbageReport, original: GarbageReport) => {
+    if (busyId || bulkBusy) return;
+    if (!window.confirm("Keep this report and reject the existing duplicate?")) return;
+    setBusyId(report.id);
+    setActionError("");
+    try {
+      await backend.swapDuplicate(adminKey, report.id, original.id);
+      // Both rows leave the flagged queue server-side; drop both locally
+      // (the original is in the loaded list whenever this button renders).
+      const removedCount = list.filter((item) => item.id === report.id || item.id === original.id).length;
+      setList((current) => current.filter((item) => item.id !== report.id && item.id !== original.id));
+      setOffset((current) => Math.max(0, current - removedCount));
+      refreshStatsSilently(adminKey);
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "Duplicate action failed. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const rejectBothAction = async (report: GarbageReport, original: GarbageReport) => {
+    if (busyId || bulkBusy) return;
+    if (!window.confirm("Reject both this report and the existing duplicate?")) return;
+    setBusyId(report.id);
+    setActionError("");
+    try {
+      await backend.rejectBoth(adminKey, report.id, original.id);
+      const removedCount = list.filter((item) => item.id === report.id || item.id === original.id).length;
+      setList((current) => current.filter((item) => item.id !== report.id && item.id !== original.id));
+      setOffset((current) => Math.max(0, current - removedCount));
+      refreshStatsSilently(adminKey);
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "Duplicate action failed. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const queue = list;
+  const duplicateOriginalFor = (report: GarbageReport): GarbageReport | null =>
+    report._duplicate_original ??
+    (report.moderation_metadata?.duplicate_of
+      ? (queue.find((item) => item.id === report.moderation_metadata?.duplicate_of) ?? null)
+      : null);
   const tabCounts = useMemo(() => tabs.map((tab) => ({ ...tab, count: stats?.[tab.key] ?? 0 })), [stats]);
 
   const onTouchEnd = (clientX: number, clientY: number) => {
@@ -385,13 +534,15 @@ export function AdminPanel() {
     if (!isLoggedIn) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const tag = event.target instanceof HTMLElement ? event.target.tagName.toUpperCase() : "";
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Escape first: the reject popover auto-focuses its select/textarea,
+      // so the input guard below would otherwise swallow Escape entirely.
       if (event.key === "Escape") {
         if (rejectPopoverId) setRejectPopoverId(null);
         else setPhoto(null);
         return;
       }
+      const tag = event.target instanceof HTMLElement ? event.target.tagName.toUpperCase() : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (rejectPopoverId || photo) return;
       if (event.key === "j" || event.key === "k") {
         setFocusIndex((current) => {
@@ -403,14 +554,23 @@ export function AdminPanel() {
         return;
       }
       if (event.key !== "a" && event.key !== "r") return;
+      // Mirror the per-tab button availability: no approve on Approved,
+      // no reject on Rejected.
+      if (event.key === "a" && activeTab === "approved") return;
+      if (event.key === "r" && activeTab === "rejected") return;
       const report = queue[focusIndex];
-      if (!report) return;
+      if (!report) {
+        // Nothing focused yet: select the first card instead of acting on
+        // it — approving blindly here would publish with no undo.
+        if (queue.length) setFocusIndex(0);
+        return;
+      }
       if (event.key === "a") void approveReport(report);
       else setRejectPopoverId(report.id);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isLoggedIn, queue, focusIndex, rejectPopoverId, photo, approveReport]);
+  }, [isLoggedIn, queue, focusIndex, rejectPopoverId, photo, approveReport, activeTab]);
 
   if (!isLoggedIn) {
     return (
@@ -429,6 +589,8 @@ export function AdminPanel() {
                 onChange={(event) => setAdminKey(event.target.value)}
                 onKeyDown={(event) => event.key === "Enter" && adminKey && void login()}
                 placeholder="Admin key"
+                aria-invalid={Boolean(loginError)}
+                aria-describedby={loginError ? "admin-login-error" : undefined}
               />
               <button
                 type="button"
@@ -440,7 +602,11 @@ export function AdminPanel() {
               </button>
             </div>
           </label>
-          {loginError && <p className="warning-text">{loginError}</p>}
+          {loginError && (
+            <p className="warning-text" id="admin-login-error" role="alert">
+              {loginError}
+            </p>
+          )}
           <button onClick={() => void login()} disabled={loading || !adminKey}>
             {loading ? <LoaderCircle className="spin" size={16} /> : <ShieldAlert size={16} />}
             Login
@@ -454,7 +620,7 @@ export function AdminPanel() {
     <main className="admin-shell">
       <header className="admin-header safe-top">
         <div>
-          <img src="/logo.png" alt="Moderator" style={{ height: "30px", width: "auto" }} />
+          <img src="/logo.png" alt="Amma Odisha" style={{ height: "30px", width: "auto" }} />
           {/* Spin class targets the icon, not the button wrapper */}
           <button onClick={() => void loadQueue(activeTab)} aria-label="Refresh queue">
             <RefreshCw size={18} className={clsx(loading && "spin")} />
@@ -522,7 +688,7 @@ export function AdminPanel() {
           {activeTab === "flagged" && queue.length > 3 && (
             <button className="bulk-action" onClick={() => void approveAll()} disabled={bulkBusy || busyId != null}>
               {bulkBusy ? <LoaderCircle className="spin" size={14} /> : <CircleCheck size={14} />}
-              Approve All {queue.length} Flagged
+              Approve loaded {queue.length} flagged
             </button>
           )}
           {loading && !queue.length ? (
@@ -536,6 +702,7 @@ export function AdminPanel() {
               <ModerationCard
                 key={report.id}
                 report={report}
+                duplicateOriginal={duplicateOriginalFor(report)}
                 index={index}
                 currentTab={activeTab}
                 focused={index === focusIndex}
@@ -545,6 +712,16 @@ export function AdminPanel() {
                 onOpenReject={() => setRejectPopoverId(report.id)}
                 onCloseReject={() => setRejectPopoverId(null)}
                 onConfirmReject={(reason) => void confirmReject(report, reason)}
+                onSwapDuplicate={
+                  duplicateOriginalFor(report)
+                    ? () => void swapDuplicateAction(report, duplicateOriginalFor(report) as GarbageReport)
+                    : undefined
+                }
+                onRejectBoth={
+                  duplicateOriginalFor(report)
+                    ? () => void rejectBothAction(report, duplicateOriginalFor(report) as GarbageReport)
+                    : undefined
+                }
                 onViewPhoto={setPhoto}
               />
             ))
@@ -563,7 +740,16 @@ export function AdminPanel() {
         </section>
       </div>
       {showTop && (
-        <button className="scroll-top" onClick={() => listRef.current?.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Scroll to top">
+        <button
+          className="scroll-top"
+          onClick={() =>
+            listRef.current?.scrollTo({
+              top: 0,
+              behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+            })
+          }
+          aria-label="Scroll to top"
+        >
           <ArrowUp size={18} />
         </button>
       )}
@@ -605,6 +791,7 @@ function SkeletonCard() {
 
 function ModerationCard({
   report,
+  duplicateOriginal,
   index,
   currentTab,
   focused,
@@ -614,9 +801,12 @@ function ModerationCard({
   onOpenReject,
   onCloseReject,
   onConfirmReject,
+  onSwapDuplicate,
+  onRejectBoth,
   onViewPhoto
 }: {
   report: GarbageReport;
+  duplicateOriginal?: GarbageReport | null;
   index: number;
   currentTab: ModerationStatus;
   focused: boolean;
@@ -626,6 +816,8 @@ function ModerationCard({
   onOpenReject: () => void;
   onCloseReject: () => void;
   onConfirmReject: (reason: string) => void;
+  onSwapDuplicate?: () => void;
+  onRejectBoth?: () => void;
   onViewPhoto: (url: string) => void;
 }) {
   const cardRef = useRef<HTMLElement | null>(null);
@@ -640,7 +832,7 @@ function ModerationCard({
   const metadata = report.moderation_metadata ?? {};
   const reason = metadata.flag_reason || metadata.rejection_reason || "";
   const isCleanupPending = metadata.cleanup_pending === true;
-  const duplicate = reason === "potential_duplicate" && report._duplicate_original;
+  const duplicate = reason === "potential_duplicate";
   const isNsfwPhoto = reason === "safesearch_failed";
   const fullPhotoUrl = useFallbackPhoto
     ? ODISHA_GARBAGE_FALLBACK_IMAGE.photo_url
@@ -734,8 +926,45 @@ function ModerationCard({
           </div>
         </>
       )}
-      {duplicate && <p className="duplicate-box">Possible Duplicate — Compare with existing report before approving.</p>}
-      <button className="details-toggle" onClick={() => setExpanded(!expanded)}>
+      {duplicate && (
+        <div className="duplicate-box">
+          <p>Possible Duplicate — Compare with existing report before approving.</p>
+          {duplicateOriginal ? (
+            <p>
+              <strong>Existing:</strong> {duplicateOriginal.address} · Ward #{duplicateOriginal.ward_number}
+              {duplicateOriginal.photo_url ? (
+                <>
+                  {" · "}
+                  <button type="button" onClick={() => onViewPhoto(duplicateOriginal.photo_url ?? "")}>
+                    View existing photo
+                  </button>
+                </>
+              ) : (
+                " · No photo"
+              )}
+            </p>
+          ) : (
+            <p>
+              <strong>Existing:</strong> not loaded in this queue page
+            </p>
+          )}
+          {duplicateOriginal && currentTab === "flagged" && (onSwapDuplicate || onRejectBoth) && (
+            <div className="duplicate-actions">
+              {onSwapDuplicate && (
+                <button type="button" onClick={onSwapDuplicate} disabled={busy}>
+                  Keep this, reject existing
+                </button>
+              )}
+              {onRejectBoth && (
+                <button type="button" onClick={onRejectBoth} disabled={busy} className="reject">
+                  Reject both
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <button className="details-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         Moderation details
         <ExternalLink size={13} />
       </button>
@@ -758,6 +987,7 @@ function ModerationCard({
             {locationSource ? ` (${locationSource})` : ""}{" "}
             <a href={`https://www.google.com/maps?q=${mapLat.toFixed(5)},${mapLng.toFixed(5)}`} target="_blank" rel="noreferrer">
               Open in Google Maps
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>{" "}
             {locationSource === "ward_center" && <b className="conn-badge">ward center</b>}
           </p>
@@ -781,7 +1011,7 @@ function ModerationCard({
       <div className="moderation-actions">
         {rejectOpen ? (
           <div className="reject-popover">
-            <select aria-label="Rejection reason" value={preset} onChange={(event) => setPreset(event.target.value)}>
+            <select aria-label="Rejection reason" autoFocus value={preset} onChange={(event) => setPreset(event.target.value)}>
               {REJECT_PRESETS.map((item) => (
                 <option key={item} value={item}>
                   {item}

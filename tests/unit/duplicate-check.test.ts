@@ -10,9 +10,10 @@ function candidate(
   lat: number,
   lng: number,
   status: NearbyCandidate["status"] = "unresolved",
-  moderationStatus?: NearbyCandidate["moderation_status"]
+  moderationStatus?: NearbyCandidate["moderation_status"],
+  wardNumber: NearbyCandidate["ward_number"] = 12
 ): NearbyCandidate {
-  return { id, latitude: lat, longitude: lng, status, moderation_status: moderationStatus };
+  return { id, latitude: lat, longitude: lng, status, moderation_status: moderationStatus, ward_number: wardNumber };
 }
 
 describe("findNearbyReports", () => {
@@ -61,6 +62,49 @@ describe("findNearbyReports", () => {
     const rejected = candidate("rejected", BASE.lat + 0.0001, BASE.lng, "unresolved", "rejected");
     const approved = candidate("approved", BASE.lat + 0.0002, BASE.lng, "unresolved", "approved");
     expect(findNearbyReports([rejected, approved], BASE.lat, BASE.lng).map((match) => match.report.id)).toEqual(["approved"]);
+  });
+
+  it("matches ward-centre-masked reports at ward level, not by metres", () => {
+    const masked: NearbyCandidate = {
+      id: "masked",
+      latitude: BASE.lat + 0.05,
+      longitude: BASE.lng,
+      status: "unresolved",
+      ward_number: 12,
+      location_source: "ward_center"
+    };
+    const matches = findNearbyReports([masked], BASE.lat, BASE.lng, 100, 12);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].wardLevel).toBe(true);
+    expect(matches[0].distanceMeters).toBe(-1);
+  });
+
+  it("does not metre-match masked reports in other wards or without a user ward", () => {
+    const masked: NearbyCandidate = {
+      id: "masked",
+      latitude: BASE.lat,
+      longitude: BASE.lng,
+      status: "unresolved",
+      ward_number: 12,
+      location_source: "ward_center"
+    };
+    expect(findNearbyReports([masked], BASE.lat, BASE.lng, 100, 13)).toEqual([]);
+    expect(findNearbyReports([masked], BASE.lat, BASE.lng, 100)).toEqual([]);
+    expect(findNearbyReports([masked], BASE.lat, BASE.lng, 100, null)).toEqual([]);
+  });
+
+  it("sorts ward-level matches after exact-coordinate matches", () => {
+    const exact = candidate("exact", BASE.lat + 0.0005, BASE.lng);
+    const masked: NearbyCandidate = {
+      id: "masked",
+      latitude: BASE.lat,
+      longitude: BASE.lng,
+      status: "unresolved",
+      ward_number: 12,
+      location_source: "ward_center"
+    };
+    const ids = findNearbyReports([masked, exact], BASE.lat, BASE.lng, 100, 12).map((match) => match.report.id);
+    expect(ids).toEqual(["exact", "masked"]);
   });
 
   it("sorts matches by distance ascending", () => {

@@ -40,13 +40,45 @@ Deno.serve(async (request) => {
   const corsHeaders = getCorsHeaders(origin);
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
+  const url = new URL(request.url);
+  const action = url.searchParams.get("action") ?? "stats";
+
+  // Public orphan-photo cleanup (no admin key): the client uploaded the
+  // object but the submit then failed. Deletion is allowed only for a
+  // well-formed reports/ path that NO report row references and that is
+  // older than two minutes (a just-committed submit referencing it wins
+  // the race safely). verify_jwt is false for this function, so the anon
+  // apikey is validated here against the injected SUPABASE_ANON_KEY; the
+  // path's random UUID is the capability.
+  if (action === "delete_photo") {
+    // Accept either key flavour the platform injects (legacy anon JWT or
+    // publishable key); clients may send either as apikey/Authorization.
+    const acceptedKeys = [
+      Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+      Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? ""
+    ].filter(Boolean);
+    const providedKeys = [
+      request.headers.get("apikey") ?? "",
+      (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "")
+    ].filter(Boolean);
+    const authorized = acceptedKeys.length > 0 &&
+      providedKeys.some((provided) => acceptedKeys.some((accepted) => constantTimeEquals(provided, accepted)));
+    if (!authorized) {
+      return json({ error: "Unauthorized" }, 401, corsHeaders);
+    }
+    try {
+      const body = await readJsonBody(request);
+      return json(await deleteOrphanPhoto(body.url), 200, corsHeaders);
+    } catch (error) {
+      console.error("[admin-moderation] action=delete_photo failed:", error);
+      return json({ deleted: false }, 500, corsHeaders);
+    }
+  }
+
   const providedKey = request.headers.get("x-admin-key");
   if (!adminKey || !providedKey || !constantTimeEquals(providedKey, adminKey)) {
     return json({ error: "Unauthorized" }, 401, corsHeaders);
   }
-
-  const url = new URL(request.url);
-  const action = url.searchParams.get("action") ?? "stats";
 
   try {
     if (action === "stats") return json(await stats(), 200, corsHeaders);
@@ -62,9 +94,13 @@ Deno.serve(async (request) => {
       const rejectionReason = typeof body.rejection_reason === "string" && body.rejection_reason.trim()
         ? body.rejection_reason.trim()
         : undefined;
-      return json(await moderate(body.reportId, body.decision, rejectionReason), 200, corsHeaders);
+      const expectedStatus = typeof body.expectedStatus === "string" ? body.expectedStatus : undefined;
+      return json(await moderate(body.reportId, body.decision, rejectionReason, expectedStatus), 200, corsHeaders);
     }
-    if (action === "bulk") return json(await bulk(body.reportIds ?? [], body.decision), 200, corsHeaders);
+    if (action === "bulk") {
+      const expectedStatus = typeof body.expectedStatus === "string" ? body.expectedStatus : undefined;
+      return json(await bulk(body.reportIds ?? [], body.decision, expectedStatus), 200, corsHeaders);
+    }
     if (action === "swap_duplicate") return json(await swapDuplicate(body.reportId, body.existingId), 200, corsHeaders);
     if (action === "reject_both") return json(await rejectBoth(body.reportId, body.existingId), 200, corsHeaders);
 
@@ -103,16 +139,47 @@ async function stats() {
 
 async function queue(status: string, limit = 50, pageOffset = 0) {
   assertModerationStatus(status);
+  // Preferred: single-statement RPC snapshot (rows + hasMore + version are
+  // mutually consistent). Falls back to the two-query path on older schemas.
+  const { data: rpcData, error: rpcError } = await supabase.rpc("admin_queue_page", {
+    p_status: status,
+    p_limit: limit,
+    p_offset: pageOffset
+  });
+  if (!rpcError && rpcData && typeof rpcData === "object" && "reports" in (rpcData as Record<string, unknown>)) {
+    return rpcData;
+  }
   const { data, error } = await supabase
     .from("garbage_reports")
     .select("*")
     .eq("moderation_status", status)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(pageOffset, pageOffset + limit);
   if (error) throw error;
   const rows = data ?? [];
+  // Membership fingerprint so offset-paginated clients can detect a
+  // concurrent insert/delete/moderation flip between page fetches (which
+  // would otherwise drop or skip a row) and abort the assembly.
+  const { data: versionRows, error: versionError } = await supabase
+    .from("garbage_reports")
+    .select("id, created_at")
+    .eq("moderation_status", status)
+    .order("id", { ascending: true });
+  if (versionError) throw versionError;
+  let hash = 0;
+  let maxCreated = "";
+  for (const row of versionRows ?? []) {
+    const id = String(row.id);
+    for (let index = 0; index < id.length; index += 1) {
+      hash = (hash * 31 + id.charCodeAt(index)) | 0;
+    }
+    const createdAt = String(row.created_at ?? "");
+    if (createdAt > maxCreated) maxCreated = createdAt;
+  }
+  const queueVersion = `${(versionRows ?? []).length}:${hash}:${maxCreated}`;
   // Fetch one extra row so hasMore is known without a second round trip.
-  return { reports: rows.slice(0, limit), hasMore: rows.length > limit };
+  return { reports: rows.slice(0, limit), hasMore: rows.length > limit, queueVersion };
 }
 
 async function fetchModerationMetadata(reportIds: string[]) {
@@ -173,35 +240,47 @@ function buildModerationUpdate(
   return fields;
 }
 
-async function moderate(reportId: string, decision: string, rejectionReason?: string) {
+async function moderate(reportId: string, decision: string, rejectionReason?: string, expectedStatus?: string) {
   assertModerationStatus(decision);
+  if (expectedStatus !== undefined) assertModerationStatus(expectedStatus);
 
   const existingMetadata = await fetchModerationMetadata([reportId]);
-  const { error } = await supabase
+  let updateQuery = supabase
     .from("garbage_reports")
     .update(buildModerationUpdate(existingMetadata.get(reportId), decision, "admin", new Date().toISOString(), rejectionReason))
-    .eq("id", reportId);
+    .eq("id", reportId)
+    .select("id");
+  if (expectedStatus !== undefined) updateQuery = updateQuery.eq("moderation_status", expectedStatus);
+  const { data, error } = await updateQuery;
   if (error) throw error;
+  if (!data?.length) return { success: false, conflict: true };
   return { success: true };
 }
 
-async function bulk(reportIds: string[], decision: string) {
+async function bulk(reportIds: string[], decision: string, expectedStatus?: string) {
   assertModerationStatus(decision);
+  if (expectedStatus !== undefined) assertModerationStatus(expectedStatus);
 
   // Update rows individually so each report keeps its existing audit trail.
   const existingMetadata = await fetchModerationMetadata(reportIds);
   const now = new Date().toISOString();
   const results = await Promise.all(
-    [...existingMetadata.keys()].map((reportId) =>
-      supabase
+    [...existingMetadata.keys()].map((reportId) => {
+      let updateQuery = supabase
         .from("garbage_reports")
         .update(buildModerationUpdate(existingMetadata.get(reportId), decision, "admin_bulk", now))
         .eq("id", reportId)
-    )
+        .select("id");
+      if (expectedStatus !== undefined) updateQuery = updateQuery.eq("moderation_status", expectedStatus);
+      return updateQuery;
+    })
   );
   const firstError = results.find((result) => result.error)?.error;
   if (firstError) throw firstError;
-  return { success: true };
+  const conflicts = results
+    .map((result, index) => (result.data?.length ? null : [...existingMetadata.keys()][index]))
+    .filter((id): id is string => id !== null);
+  return { success: conflicts.length === 0, conflicts };
 }
 
 async function swapDuplicate(reportId: string, existingId: string) {
@@ -213,6 +292,50 @@ async function swapDuplicate(reportId: string, existingId: string) {
 async function rejectBoth(reportId: string, existingId: string) {
   await bulk([reportId, existingId], "rejected");
   return { success: true };
+}
+
+async function deleteOrphanPhoto(url: unknown) {
+  if (typeof url !== "string") return { deleted: false };
+  const marker = "/garbage-photos/";
+  const at = url.indexOf(marker);
+  if (at < 0) return { deleted: false };
+  let path = "";
+  try {
+    path = decodeURIComponent(url.slice(at + marker.length).split("?")[0]);
+  } catch {
+    return { deleted: false };
+  }
+  const objectId = /^reports\/(?:thumbs\/)?([0-9a-f-]{36})\.[a-z0-9]+$/i.exec(path)?.[1];
+  if (!objectId) return { deleted: false };
+  const thumbPath = path.startsWith("reports/") && !path.startsWith("reports/thumbs/")
+    ? path.replace("reports/", "reports/thumbs/")
+    : path;
+  // Never delete an object any report row still references. Match on the object
+  // id, never on the caller's URL: another host, a query string or percent
+  // encoding would miss an exact comparison yet resolve to the same stored file.
+  const urlColumns = ["photo_url", "photo_thumb_url", "resolved_photo_url", "resolved_photo_thumb_url"] as const;
+  const refChecks = await Promise.all(
+    urlColumns.map((column) =>
+      supabase.from("garbage_reports").select("id").like(column, `%${objectId}%`).limit(1)
+    )
+  );
+  if (refChecks.some((result) => result.error)) throw refChecks.find((result) => result.error)?.error;
+  if (refChecks.some((result) => (result.data ?? []).length > 0)) return { deleted: false, referenced: true };
+  // Age guard: a just-uploaded object may belong to a submit that is about
+  // to commit (and only then become referenced).
+  const dir = path.slice(0, path.lastIndexOf("/"));
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const { data: listing, error: listError } = await supabase.storage.from("garbage-photos").list(dir, { search: base });
+  const meta = (listing ?? []).find((entry) => entry.name === base);
+  const createdAt = meta?.created_at ? Date.parse(meta.created_at) : NaN;
+  // Fail closed: only delete when the object's age is PROVEN ≥ 2 minutes.
+  if (listError || !meta || !Number.isFinite(createdAt) || Date.now() - createdAt < 120_000) {
+    return { deleted: false, tooFresh: true };
+  }
+  const targets = thumbPath === path ? [path] : [path, thumbPath];
+  const { error } = await supabase.storage.from("garbage-photos").remove(targets);
+  if (error) throw error;
+  return { deleted: true };
 }
 
 function json(body: unknown, status = 200, corsHeaders: Record<string, string>) {

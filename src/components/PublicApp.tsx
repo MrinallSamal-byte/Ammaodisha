@@ -65,11 +65,15 @@ const SEVERITY_I18N_KEYS: Record<SeverityKey, "low" | "medium" | "high" | "criti
   massive: "critical"
 };
 const SEVERITY_SHORT_DESCRIPTIONS: Record<SeverityKey, string> = {
-  small: "Under 1m²",
-  medium: "About 1–5m²",
-  large: "Covers 5–20m²",
-  massive: "20m²+ or a full stretch"
+  small: "severity.descSmall",
+  medium: "severity.descMedium",
+  large: "severity.descLarge",
+  massive: "severity.descMassive"
 };
+
+function categoryLabel(category: WasteCategory) {
+  return t(`category.${category}`);
+}
 const SEVERITY_PRIORITY: Record<SeverityKey, number> = {
   small: 1,
   medium: 2,
@@ -112,10 +116,9 @@ type RouteSelection =
   | null;
 type ProfileSelection = Extract<Exclude<RouteSelection, null>, { type: "ward" | "mla" | "mp" }>;
 
-type ExternalPreviewAction =
-  | { kind: "maps"; value: string }
-  | { kind: "tel"; value: string; label: string }
-  | { kind: "whatsapp"; value: string };
+type ReportFormCloseOutcome = "closed" | "discard-shown" | "blocked";
+
+type ExternalPreviewAction = { kind: "whatsapp"; value: string };
 
 interface ExternalPreviewConfig {
   action: ExternalPreviewAction;
@@ -136,7 +139,11 @@ interface PublicAppProps {
     returnReportId?: string;
   } | null;
   onDataChange: (data: CivicData) => void;
-  navigate: (path: string, state?: { returnProfile?: ProfileSelection | null; returnReportId?: string }) => void;
+  navigate: (
+    path: string,
+    state?: { returnProfile?: ProfileSelection | null; returnReportId?: string },
+    options?: { replace?: boolean }
+  ) => void;
 }
 
 function getRouteSelectionPath(selection: Exclude<RouteSelection, null>) {
@@ -224,6 +231,35 @@ function getFocusableElements(container: HTMLElement) {
   });
 }
 
+function isHeicFile(file: File) {
+  return file.type.includes("heic") || file.type.includes("heif") || /\.(heic|heif)$/i.test(file.name);
+}
+
+async function imageFileDecodes(file: File): Promise<boolean> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(true);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(false);
+    };
+    img.src = url;
+  });
+}
+
+function preferredScrollBehavior(): ScrollBehavior {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
+/* Stack of mounted DialogSurfaces: only the topmost handles Escape/Tab, so
+   nested dialogs (discard confirm, cleanup, preview inside a sheet) behave
+   correctly without every parent remembering disableEscape flags. */
+const dialogStack: object[] = [];
+
 function DialogSurface({
   ariaLabel,
   ariaLabelledBy,
@@ -260,6 +296,8 @@ function DialogSurface({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    const stackEntry = {};
+    dialogStack.push(stackEntry);
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = window.requestAnimationFrame(() => {
       const preferredFocus = dialog.querySelector<HTMLElement>("[data-autofocus]");
@@ -268,6 +306,7 @@ function DialogSurface({
     });
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (dialogStack[dialogStack.length - 1] !== stackEntry) return;
       if (event.key === "Escape" && !disableEscapeRef.current) {
         event.preventDefault();
         onCloseRef.current();
@@ -303,6 +342,8 @@ function DialogSurface({
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onKeyDown);
+      const at = dialogStack.indexOf(stackEntry);
+      if (at >= 0) dialogStack.splice(at, 1);
       previousFocusRef.current?.focus({ preventScroll: true });
     };
   }, []);
@@ -390,13 +431,75 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
   const [wardFilterNumber, setWardFilterNumber] = useState<number | null>(null);
   const [wardFilterState, setWardFilterState] = useState<"idle" | "locating" | "error">("idle");
   const [showReportForm, setShowReportForm] = useState(false);
+
+  // Back-button sentinel for the report form: opening the form pushes a
+  // history entry so Back routes through the form's discard guard instead
+  // of silently losing the draft (photo included).
+  const sentinelRef = useRef(false);
+  const showReportFormRef = useRef(false);
+  const reportFormGuardRef = useRef<(() => ReportFormCloseOutcome) | null>(null);
+  useEffect(() => {
+    showReportFormRef.current = showReportForm;
+  }, [showReportForm]);
+  const pushReportFormSentinel = useCallback(() => {
+    const state = (window.history.state ?? {}) as Record<string, unknown>;
+    if (state.aoReportForm) {
+      sentinelRef.current = true;
+      return;
+    }
+    window.history.pushState(
+      { ...state, aoReportForm: true },
+      "",
+      `${window.location.pathname}${window.location.search}${window.location.hash}`
+    );
+    sentinelRef.current = true;
+  }, []);
+  const openReportForm = useCallback(() => {
+    pushReportFormSentinel();
+    setShowReportForm(true);
+  }, [pushReportFormSentinel]);
+  const closeReportForm = useCallback(() => {
+    const hadSentinel = sentinelRef.current;
+    sentinelRef.current = false;
+    setShowReportForm(false);
+    if (hadSentinel) window.history.back();
+  }, []);
+  const listSearchRef = useRef<HTMLInputElement | null>(null);
+  const openList = useCallback(() => {
+    setViewMode("list");
+    // Buttons inside the (now hidden) map subtree lose focus to <body> on
+    // switch; land keyboard/SR users on the list search instead.
+    requestAnimationFrame(() => listSearchRef.current?.focus({ preventScroll: true }));
+  }, []);
+  useEffect(() => {
+    const onPop = () => {
+      if (!sentinelRef.current || !showReportFormRef.current) return;
+      sentinelRef.current = false;
+      const guard = reportFormGuardRef.current;
+      const outcome = guard ? guard() : "closed";
+      if (outcome !== "closed") pushReportFormSentinel();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [pushReportFormSentinel]);
   const [showInsights, setShowInsights] = useState(false);
   const [showMyReports, setShowMyReports] = useState(false);
-  const [showIntro, setShowIntro] = useState(() => readStorageValue("nk_intro_seen") !== "1");
+  const [showIntro, setShowIntro] = useState(
+    () =>
+      readStorageValue("nk_intro_seen") !== "1" &&
+      (() => {
+        try {
+          return sessionStorage.getItem("ao_intro_seen_session") !== "1";
+        } catch {
+          return true;
+        }
+      })()
+  );
   const [showAbout, setShowAbout] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [showMobileQR, setShowMobileQR] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
+  const [mapFailed, setMapFailed] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [showReportCoach, setShowReportCoach] = useState(() => readStorageValue("nk_report_coach_seen") !== "1");
   const [filterPulse, setFilterPulse] = useState(false);
@@ -406,6 +509,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
   const [severityFilter, setSeverityFilter] = useState<"all" | SeverityKey>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "unresolved" | "resolved">("all");
   const [refreshing, setRefreshing] = useState(false);
+  const [, setNowTick] = useState(0);
   const [refreshError, setRefreshError] = useState("");
   const [routeLookup, setRouteLookup] = useState<{ id: string; report: GarbageReport | null; state: "loading" | "done" | "error" } | null>(null);
   const [routeLookupAttempt, setRouteLookupAttempt] = useState(0);
@@ -416,9 +520,44 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     setReports(data.reports);
   }, [data.reports]);
 
+  // Latest-value refs for async completions (upvote, cleanup upload): handlers
+  // created at click time capture stale `reports`/`data`, and applying them
+  // after a realtime refresh would roll the whole list back. Refs are synced
+  // after every commit, so by the time an awaited call resolves they hold the
+  // freshest list.
+  const reportsRef = useRef(reports);
+  const dataRef = useRef(data);
   useEffect(() => {
-    if (viewMode !== "map") setMapLoaded(false);
-  }, [viewMode]);
+    reportsRef.current = reports;
+  }, [reports]);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+
+  // (mapLoaded stays true once loaded — the map is keep-mounted now; the
+  // coach mark gates on viewMode instead.)
+
+  // Re-render once a minute so relative times ("Updated 5m ago") actually age
+  // on an idle page instead of staying "just now" forever.
+  useEffect(() => {
+    const timer = globalThis.setInterval(() => setNowTick((tick) => tick + 1), 60_000);
+    return () => globalThis.clearInterval(timer);
+  }, []);
+
+  // Consuming a deep link means the user has already seen the app in context;
+  // don't ambush them with the first-time intro when they close it to "/" —
+  // for this session only (a later visit to "/" may still show the intro).
+  const deepLinkSeenRef = useRef(false);
+  useEffect(() => {
+    if (!routeSelection || deepLinkSeenRef.current) return;
+    deepLinkSeenRef.current = true;
+    try {
+      sessionStorage.setItem("ao_intro_seen_session", "1");
+    } catch {
+      // storage unavailable — in-memory suppression above still applies
+    }
+    setShowIntro(false);
+  }, [routeSelection]);
 
   useEffect(() => {
     if (!autoOpenReport) return;
@@ -426,9 +565,15 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     url.searchParams.delete("action");
     window.history.replaceState(window.history.state ?? {}, "", `${url.pathname}${url.search}${url.hash}`);
     setShowIntro(false);
-    writeStorageValue("nk_intro_seen", "1");
-    setShowReportForm(true);
-  }, [autoOpenReport]);
+    // Session-only, like deep links: a QR-first user may still see the
+    // intro on a later plain visit. Only explicit dismissal is permanent.
+    try {
+      sessionStorage.setItem("ao_intro_seen_session", "1");
+    } catch {
+      // in-memory suppression above still applies
+    }
+    openReportForm();
+  }, [autoOpenReport, openReportForm]);
 
   useEffect(() => {
     const syncOnlineState = () => setIsOffline(navigator.onLine === false);
@@ -539,8 +684,11 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         ward?.assembly_constituency,
         ward?.parliamentary_constituency,
         CATEGORIES[report.category],
+        categoryLabel(report.category),
         SEVERITY[report.severity]?.label,
+        severityLabel(report.severity),
         STATUS_LABELS[report.status],
+        report.status === "resolved" ? t("status.resolved") : t("status.unresolved"),
         representativeSearchByWard.get(report.ward_number)
       ]
         .filter(Boolean)
@@ -571,15 +719,6 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     [visibleReports]
   );
 
-  const { unresolved, resolved } = useMemo(() => {
-    const nextUnresolved: GarbageReport[] = [];
-    const nextResolved: GarbageReport[] = [];
-    reports.forEach((report) => {
-      if (report.status === "resolved") nextResolved.push(report);
-      else nextUnresolved.push(report);
-    });
-    return { unresolved: nextUnresolved, resolved: nextResolved };
-  }, [reports]);
   const worstWards = useMemo(() => getWorstWards(filteredReports, data.wards), [filteredReports, data.wards]);
   const introStats = useMemo(
     () => ({
@@ -601,7 +740,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     try {
       const nextReports = await backend.fetchReports();
       setReports(nextReports);
-      onDataChange({ ...data, reports: nextReports });
+      onDataChange({ ...dataRef.current, reports: nextReports, reportsTruncated: backend.reportsTruncated?.() ?? dataRef.current.reportsTruncated });
       onSuccessfulRefresh?.();
     } catch (err) {
       console.error("Refresh failed", err);
@@ -613,28 +752,42 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
   };
 
   const updateReport = (updated: GarbageReport) => {
-    const nextReports = reports.map((report) => (report.id === updated.id ? updated : report));
+    const nextReports = reportsRef.current.map((report) => (report.id === updated.id ? updated : report));
     setReports(nextReports);
     setSelectedReport(updated);
     setRouteLookup((current) => (current?.id === updated.id ? { ...current, report: updated } : current));
-    onDataChange({ ...data, reports: nextReports });
+    onDataChange({ ...dataRef.current, reports: nextReports, reportsTruncated: backend.reportsTruncated?.() ?? dataRef.current.reportsTruncated });
   };
 
   const onSubmitted = (report: GarbageReport) => {
-    const nextReports = [report, ...reports];
+    const current = reportsRef.current;
+    // A realtime refresh may already have inserted this report; don't duplicate it.
+    const nextReports = current.some((item) => item.id === report.id)
+      ? current.map((item) => (item.id === report.id ? report : item))
+      : [report, ...current];
     setReports(nextReports);
-    onDataChange({ ...data, reports: nextReports });
+    onDataChange({ ...dataRef.current, reports: nextReports, reportsTruncated: backend.reportsTruncated?.() ?? dataRef.current.reportsTruncated });
     setHasInteracted(true);
+    // The form's Back-button entry is still on top of the history stack: let
+    // the report page take its place, or the user gets a Back press that does
+    // nothing.
+    const replaceFormEntry = sentinelRef.current;
+    sentinelRef.current = false;
     setShowReportForm(false);
     setReturnProfile(null);
     setReturnReport(null);
     setSelectedReport(report);
-    navigate(`/report/${report.id}`);
+    navigate(`/report/${report.id}`, {}, { replace: replaceFormEntry });
   };
 
   const dismissIntro = () => {
     writeStorageValue("nk_intro_seen", "1");
     setShowIntro(false);
+    // The intro already teaches the report CTA ("Report garbage near me" /
+    // "Start using map"); showing the coach mark right after it only repeats
+    // the same instruction above the same button. Mark it seen too.
+    writeStorageValue("nk_report_coach_seen", "1");
+    setShowReportCoach(false);
   };
 
   const dismissReportCoach = () => {
@@ -735,7 +888,10 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
     [focusWardOnMap, navigate]
   );
 
-  const showMapEmptyState = viewMode === "map" && mapReports.length === 0;
+  // Suppressed when the map itself failed: the map error pill already
+  // offers Retry/Open list, and stacking the empty-state on top would show
+  // two identical "Open list" buttons at once.
+  const showMapEmptyState = viewMode === "map" && mapReports.length === 0 && !mapFailed;
   const mapEmptyHasListResults = visibleReports.length > 0;
   const mapEmptyTitle = mapEmptyHasListResults
     ? t("map.onlyCleaned")
@@ -755,7 +911,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
       <span className="conn-badge">{t("conn.reconnecting")}</span>
     ) : null;
   const freshnessNote = !refreshing && lastRefreshedAt && (
-    <p className="freshness-note" role="status">
+    <p className={clsx("freshness-note", viewMode === "map" && "freshness-note--map")} role="status">
       {t("freshness.updated")} {timeAgoI18n(lastRefreshedAt, t)}
       {connectionBadge}
     </p>
@@ -763,8 +919,12 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
 
   return (
     <div className="app-frame">
-      {viewMode === "map" && (
-        <MapBoundary onOpenList={() => setViewMode("list")}>
+      <h1 className="sr-only">Amma Odisha</h1>
+      {/* Map and list stay mounted (hidden) across toggles so camera, list
+          scroll and load-more state survive — display:none also removes the
+          hidden side from tab order and the accessibility tree. */}
+      <div className={clsx(viewMode !== "map" && "keep-mounted-hidden")}>
+        <MapBoundary onOpenList={openList} onFailed={() => setMapFailed(true)}>
         <Suspense
           fallback={
             <div className="map-shell map-loading-shell" aria-label={t("map.loading")}>
@@ -780,13 +940,16 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
             onSelectWard={handleMapWardSelect}
             focusWardNumber={focusWardNumber}
             focusRequestId={focusRequestId}
+            visible={viewMode === "map"}
             onMapReady={() => setMapLoaded(true)}
-            onOpenList={() => setViewMode("list")}
+            onLoadError={setMapFailed}
             totalReportCount={visibleReports.length}
+            onOpenList={openList}
+
           />
         </Suspense>
         </MapBoundary>
-      )}
+      </div>
 
       <header className="topbar safe-top">
         <div className="brand-chip">
@@ -868,7 +1031,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         <div className="control-actions">
           <div className="map-mode-toggle">
             <SegmentedButton active={viewMode === "map"} onClick={() => setViewMode("map")} icon={<MapIcon size={14} />} label={t("nav.map")} />
-            <SegmentedButton active={viewMode === "list"} onClick={() => setViewMode("list")} icon={<List size={14} />} label={t("nav.list")} />
+            <SegmentedButton active={viewMode === "list"} onClick={() => viewMode !== "list" && openList()} icon={<List size={14} />} label={t("nav.list")} />
           </div>
           <button
             className={clsx("filter-button", activeFilterCount > 0 && "is-active", filterPulse && "is-pulsing")}
@@ -883,7 +1046,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
           {wardFilterNumber != null ? (
             <span className="chip-button is-active near-me-active-chip">
               <Layers size={14} />
-              Ward {wardFilterNumber}
+              {t("ward.label", { ward: wardFilterNumber })}
               <button
                 type="button"
                 className="near-me-clear"
@@ -969,18 +1132,15 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
           activeFilterSummary={activeFilterSummary}
           clearFilters={clearFilters}
           detectAndFilterMyWard={detectAndFilterMyWard}
-          onApply={applyFilters}
+          inListMode={viewMode === "list"}
+          onDone={applyFilters}
           onClose={() => setShowFilters(false)}
           onRefresh={refreshReports}
           refreshing={refreshing}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          setSeverityFilter={setSeverityFilter}
           setSortBy={setSortBy}
-          setStatusFilter={setStatusFilter}
-          severityFilter={severityFilter}
           sortBy={sortBy}
-          statusFilter={statusFilter}
           visibleCount={visibleReports.length}
           wardFilterNumber={wardFilterNumber}
           wardFilterState={wardFilterState}
@@ -994,11 +1154,11 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
           <span>{mapEmptyDescription}</span>
           <div className="map-empty-actions">
             {mapEmptyHasListResults ? (
-              <button type="button" onClick={() => setViewMode("list")}>
+              <button type="button" onClick={openList}>
                 {t("action.openList")}
               </button>
             ) : (
-              <button type="button" onClick={hasActiveFilters ? clearFilters : () => setShowReportForm(true)}>
+              <button type="button" onClick={hasActiveFilters ? clearFilters : openReportForm}>
                 {hasActiveFilters ? t("action.clearFilters") : t("action.reportGarbage")}
               </button>
             )}
@@ -1011,12 +1171,12 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         </div>
       )}
 
-      {viewMode === "list" && (
-        <div className="list-overlay">
+      <div className={clsx("list-overlay", viewMode !== "list" && "keep-mounted-hidden")}>
           <div className="list-tools" aria-label={t("aria.listTools")}>
             <label>
               <Search size={14} />
               <input
+                ref={listSearchRef}
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder={t("nav.searchPlaceholder")}
@@ -1032,16 +1192,11 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
               <option value="upvotes">{t("list.sortUpvoted")}</option>
               <option value="oldest">{t("list.sortOldest")}</option>
             </select>
-            <div className="list-stats-row" aria-label={t("aria.listStats")}>
-              <span className="list-stat list-stat-red">
-                <strong>{unresolved.length}</strong> {t("stats.active").toLowerCase()}
-              </span>
-              <span className="list-stat list-stat-green">
-                <strong>{resolved.length}</strong> {t("stats.cleaned").toLowerCase()}
-              </span>
-            </div>
           </div>
-          {freshnessNote}
+          {viewMode === "list" && freshnessNote}
+          {viewMode === "list" && data.reportsTruncated && (
+            <p className="muted list-truncated-note">{t("list.truncatedNote")}</p>
+          )}
           <ReportList
             reports={visibleReports}
             resetKey={`main:${sortBy}`}
@@ -1053,22 +1208,13 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
             onClearFilters={clearFilters}
             onSelect={handleMapReportSelect}
           />
-        </div>
-      )}
-
-      {viewMode === "list" && (
-        <section className="stats-strip" aria-label={t("aria.appStats")}>
-          <Stat label={t("stats.active")} value={unresolved.length} tone="red" />
-          <Stat label={t("stats.cleaned")} value={resolved.length} tone="green" />
-          <Stat label={t("stats.total")} value={reports.length} tone="gray" />
-        </section>
-      )}
+      </div>
 
       <footer className="bottom-action-bar safe-bottom">
         <button
           className="report-cta-button"
           type="button"
-          onClick={() => setShowReportForm(true)}
+          onClick={openReportForm}
           aria-label={t("aria.reportCta")}
         >
           <Camera size={17} />
@@ -1092,7 +1238,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         </button>
       </footer>
 
-      {showReportCoach && !showIntro && mapLoaded && !showReportForm && !selectedReport && !selectedProfile && !showInsights && !showMobileQR && (
+      {showReportCoach && !showIntro && mapLoaded && viewMode === "map" && !showReportForm && !selectedReport && !selectedProfile && !showInsights && !showMobileQR && (
         <div className="report-coach-mark" role="status">
           <span>{t("coach.ready")}</span>
           <strong>{t("coach.body")}</strong>
@@ -1102,12 +1248,15 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         </div>
       )}
 
-      {showIntro && !routeSelection && (viewMode !== "map" || mapLoaded) && (
+      {/* Not gated on mapLoaded: if the basemap style/CDN fails, first-time
+          users must still get the intro (over the map error pill) instead of
+          a bare broken map with no guidance. */}
+      {showIntro && !routeSelection && (
         <IntroOverlay
           onClose={dismissIntro}
           onStartReport={() => {
             dismissIntro();
-            setShowReportForm(true);
+            openReportForm();
           }}
           wardCount={introStats.wardCount}
           mlaCount={introStats.mlaCount}
@@ -1118,12 +1267,9 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
       {showChangelog && <ChangelogSheet onClose={() => setShowChangelog(false)} />}
       {showInsights && (
         <InsightsSheet
-          reports={reports}
           visibleReports={visibleReports}
           filteredWardNumber={filteredWard?.ward_number ?? null}
           hasActiveFilters={hasActiveFilters}
-          unresolvedCount={unresolved.length}
-          resolvedCount={resolved.length}
           worstWards={worstWards}
           onClose={() => setShowInsights(false)}
           onOpenReport={(report) => {
@@ -1146,12 +1292,13 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         <ReportForm
           data={data}
           reports={reports}
-          onClose={() => setShowReportForm(false)}
-          onSubmit={onSubmitted}
-          onViewReport={(report) => {
-            setShowReportForm(false);
-            handleMapReportSelect(report);
+          onClose={closeReportForm}
+          onRegisterCloseGuard={(guard) => {
+            reportFormGuardRef.current = guard;
           }}
+          onKeepEditing={pushReportFormSentinel}
+          onSubmit={onSubmitted}
+          onInteract={() => setHasInteracted(true)}
         />
       )}
       {showMyReports && (
@@ -1188,7 +1335,16 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
               : undefined
           }
           onClose={() => {
-            setReturnProfile(null);
+            // Escape/swipe/X must honour the same return stack as the Back
+            // chevron — only a plain visit goes home.
+            if (returnProfile) {
+              const profile = returnProfile;
+              setReturnProfile(null);
+              setSelectedReport(null);
+              setSelectedProfile(profile);
+              navigate(getRouteSelectionPath(profile), { returnProfile: null });
+              return;
+            }
             setReturnReport(null);
             setSelectedReport(null);
             navigate("/");
@@ -1241,6 +1397,7 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
         <ProfileSheet
           selection={selectedProfile}
           data={{ ...data, reports }}
+          navigate={navigate}
           returnReport={returnReport}
           onBackToReport={
             returnReport
@@ -1254,8 +1411,15 @@ export function PublicApp({ autoOpenReport = false, connectionStatus, data, last
               : undefined
           }
           onClose={() => {
+            if (returnReport) {
+              const report = returnReport;
+              setReturnReport(null);
+              setSelectedProfile(null);
+              setSelectedReport(report);
+              navigate(`/report/${report.id}`, { returnProfile: selectedProfile as ProfileSelection });
+              return;
+            }
             setReturnProfile(null);
-            setReturnReport(null);
             setSelectedProfile(null);
             navigate("/");
           }}
@@ -1281,32 +1445,20 @@ function SegmentedButton({ active, icon, label, onClick }: { active: boolean; ic
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
-  return (
-    <div className={`stat stat-${tone}`}>
-      <strong>{value}</strong>
-      <span>{label}</span>
-    </div>
-  );
-}
-
 function FilterSheet({
   activeFilterCount,
   activeFilterSummary,
   clearFilters,
   detectAndFilterMyWard,
-  onApply,
+  inListMode = false,
+  onDone,
   onClose,
   onRefresh,
   refreshing,
   searchQuery,
   setSearchQuery,
-  setSeverityFilter,
   setSortBy,
-  setStatusFilter,
-  severityFilter,
   sortBy,
-  statusFilter,
   visibleCount,
   wardFilterNumber,
   wardFilterState
@@ -1315,29 +1467,19 @@ function FilterSheet({
   activeFilterSummary: string[];
   clearFilters: () => void;
   detectAndFilterMyWard: () => void;
-  onApply: () => void;
+  inListMode?: boolean;
+  onDone: () => void;
   onClose: () => void;
   onRefresh: () => void | Promise<void>;
   refreshing: boolean;
   searchQuery: string;
   setSearchQuery: (value: string) => void;
-  setSeverityFilter: (value: "all" | SeverityKey) => void;
   setSortBy: (value: "newest" | "upvotes" | "oldest") => void;
-  setStatusFilter: (value: "all" | "unresolved" | "resolved") => void;
-  severityFilter: "all" | SeverityKey;
   sortBy: "newest" | "upvotes" | "oldest";
-  statusFilter: "all" | "unresolved" | "resolved";
   visibleCount: number;
   wardFilterNumber: number | null;
   wardFilterState: "idle" | "locating" | "error";
 }) {
-  const severityOptions: { key: "all" | SeverityKey; label: string }[] = [
-    { key: "all", label: t("severity.all") },
-    { key: "small", label: `${t("severity.low")} (<1m²)` },
-    { key: "medium", label: `${t("severity.medium")} (1-5m²)` },
-    { key: "large", label: `${t("severity.high")} (5-20m²)` },
-    { key: "massive", label: `${t("severity.critical")} (20m²+)` }
-  ];
 
   return (
     <DialogSurface ariaLabel={t("filters.dialogLabel")} className="filter-sheet" onClose={onClose}>
@@ -1365,47 +1507,35 @@ function FilterSheet({
           {wardFilterNumber != null ? t("filters.showingWard", { ward: wardFilterNumber }) : t("filters.useMyLocation")}
         </button>
       </div>
-      <label className="filter-field">
-        <span>{t("filters.search")}</span>
-        <div className="filter-search">
-          <Search size={15} />
-          <input
-            data-autofocus="true"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder={t("filters.searchPlaceholder")}
-            aria-label={t("aria.searchReports")}
-          />
-        </div>
-      </label>
-      <div className="filter-grid">
-        <label className="filter-field">
-          <span>{t("filters.severity")}</span>
-          <select value={severityFilter} onChange={(event) => setSeverityFilter(event.target.value as "all" | SeverityKey)} aria-label={t("filters.bySeverity")}>
-            {severityOptions.map((option) => (
-              <option value={option.key} key={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="filter-field">
-          <span>{t("filters.status")}</span>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | "unresolved" | "resolved")} aria-label={t("filters.byStatus")}>
-            <option value="all">{t("status.all")}</option>
-            <option value="unresolved">{t("filter.statusActive")}</option>
-            <option value="resolved">{t("filter.statusCleaned")}</option>
-          </select>
-        </label>
-        <label className="filter-field">
-          <span>{t("filters.sort")}</span>
+      {/* In list mode search/sort already sit directly above the feed, so the
+          sheet doesn't repeat them; severity/status live in the dock. */}
+      {!inListMode && (
+        <>
+          <label className="filter-field">
+            <span>{t("filters.search")}</span>
+            <div className="filter-search">
+              <Search size={15} />
+              <input
+                data-autofocus="true"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={t("filters.searchPlaceholder")}
+                aria-label={t("aria.searchReports")}
+              />
+            </div>
+          </label>
+          <div className="filter-grid">
+            <label className="filter-field">
+              <span>{t("filters.sort")}</span>
           <select value={sortBy} onChange={(event) => setSortBy(event.target.value as "newest" | "upvotes" | "oldest")} aria-label={t("aria.sortReports")}>
             <option value="newest">{t("list.sortNewest")}</option>
             <option value="upvotes">{t("list.sortUpvoted")}</option>
             <option value="oldest">{t("list.sortOldest")}</option>
           </select>
         </label>
-      </div>
+          </div>
+        </>
+      )}
       <div className="filter-summary" aria-label={t("aria.activeFilters")}>
         <span>
           {visibleCount === 1 ? t("filters.oneMatch", { count: visibleCount }) : t("filters.manyMatches", { count: visibleCount })}
@@ -1415,6 +1545,7 @@ function FilterSheet({
             {activeFilterSummary.map((label) => (
               <em key={label}>{label}</em>
             ))}
+            <p>{t("filters.dockHint")}</p>
           </div>
         ) : (
           <p>{t("filters.noneActive")}</p>
@@ -1429,8 +1560,10 @@ function FilterSheet({
           {refreshing ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}
           {t("action.refresh")}
         </button>
-        <button type="button" className="primary-cta" onClick={onApply}>
-          {t("filters.apply")}
+        {/* Filters apply live as they change; this button only closes the
+            sheet, so it is labelled "Done", not "Apply". */}
+        <button type="button" className="primary-cta" onClick={onDone}>
+          {t("filters.done")}
         </button>
       </div>
     </DialogSurface>
@@ -1438,29 +1571,27 @@ function FilterSheet({
 }
 
 function InsightsSheet({
-  reports,
   visibleReports,
   filteredWardNumber,
   hasActiveFilters,
-  unresolvedCount,
-  resolvedCount,
   worstWards,
   onClose,
   onOpenReport,
   onOpenWard
 }: {
-  reports: GarbageReport[];
   visibleReports: GarbageReport[];
   filteredWardNumber: number | null;
   hasActiveFilters: boolean;
-  unresolvedCount: number;
-  resolvedCount: number;
   worstWards: ReturnType<typeof getWorstWards>;
   onClose: () => void;
   onOpenReport: (report: GarbageReport) => void;
   onOpenWard: (wardNumber: number) => void;
 }) {
-  const activeShare = Math.round((unresolvedCount / Math.max(1, reports.length)) * 100);
+  // Metrics describe the same filtered view as the header and priority queue
+  // above them — not citywide totals mixed into a scoped sheet.
+  const unresolvedCount = visibleReports.filter((report) => report.status !== "resolved").length;
+  const resolvedCount = visibleReports.length - unresolvedCount;
+  const activeShare = Math.round((unresolvedCount / Math.max(1, visibleReports.length)) * 100);
   const scopeSuffix = hasActiveFilters ? ` ${t("insights.inView")}` : "";
   const priorityQueue = useMemo(() => {
     return visibleReports
@@ -1523,7 +1654,7 @@ function InsightsSheet({
                   key={report.id}
                   type="button"
                   onClick={() => onOpenReport(report)}
-                  aria-label={t("aria.openPriorityReport", { ward: report.ward_number })}
+                  aria-label={`${report.address} — ${t("aria.openPriorityReport", { ward: report.ward_number })}`}
                 >
                   <span className="priority-report-severity" style={{ color: severity.color }}>
                     <SeverityMark severityKey={report.severity} />
@@ -1571,7 +1702,7 @@ function InsightsSheet({
                       style={{
                         width: `${Math.round((item.count / Math.max(1, worstWards[0].count)) * 100)}%`
                       }}
-                      aria-label={t("map.manyActiveReports", { count: item.count })}
+                      aria-hidden="true"
                     />
                     <b>{item.count}</b>
                   </span>
@@ -1609,7 +1740,7 @@ function IntroOverlay({ mlaCount, mpCount, onClose, onStartReport, wardCount }: 
         <p>{t("intro.lede")}</p>
         <p className="intro-action-copy">{t("intro.body1")}</p>
         <b>{statsLabel}</b>
-        <button className="primary-cta intro-report-cta" onClick={onStartReport} aria-label={t("aria.reportCta")}>
+        <button className="primary-cta intro-report-cta" onClick={onStartReport}>
           <Plus size={16} />
           {t("intro.ctaReport")}
         </button>
@@ -1756,7 +1887,6 @@ function ReportListItem({
   const severityText = severityLabel(report.severity);
   const statusText = t(report.status === "resolved" ? "status.resolvedShort" : "status.unresolvedShort");
   const upvotesText = upvoteCount === 1 ? t("units.oneUpvote", { count: upvoteCount }) : t("units.upvotes", { count: upvoteCount });
-  const tagLabel = `${severityText}, ${statusText}${mla ? `, ${t("route.targetMla", { name: mla.name })}` : ""}`;
   const days = daysOpen(report);
   const escLevel = escalationLevel(days);
   const escalationText = escLevel >= 3 ? t("escalation.dotAria", { label: t(`escalation.level${escLevel}`), days }) : "";
@@ -1766,7 +1896,12 @@ function ReportListItem({
       onClick={() => onSelect(report)}
       onFocus={() => preloadImage(report.photo_url)}
       onPointerEnter={() => preloadImage(report.photo_url)}
-      aria-label={`${wardName || report.address} — ${severityText} garbage, ${statusText}, ${upvotesText}${escalationText ? `, ${escalationText}` : ""}`}
+      aria-label={`${t("list.itemAria", {
+        name: wardName || report.address,
+        severity: severityText,
+        status: statusText,
+        upvotes: upvotesText
+      })}${mla ? `, ${t("route.targetMla", { name: mla.name })}` : ""}${escalationText ? `, ${escalationText}` : ""}`}
     >
       <ReportPhoto
         src={report.photo_url}
@@ -1777,7 +1912,7 @@ function ReportListItem({
         width={report.photo_width}
         height={report.photo_height}
       />
-      <span className="report-item-badge" aria-label={upvotesText}>
+      <span className="report-item-badge">
         <strong>{upvoteCount}</strong>
         <small>{t(upvoteCount === 1 ? "units.upvoteWord" : "units.upvoteWords")}</small>
       </span>
@@ -1788,7 +1923,7 @@ function ReportListItem({
           {t("ward.label", { ward: report.ward_number })} · {timeAgoI18n(report.created_at, t)}
         </small>
       </span>
-      <span className="report-item-tags" aria-label={tagLabel}>
+      <span className="report-item-tags">
         {escLevel >= 3 && (
           <span className={clsx("aging-dot", escLevel >= 5 && "is-critical")} title={`${t(`escalation.level${escLevel}`)} - ${t("detail.daysOpen", { count: days })}`}>
             <span className="sr-only">{escalationText}</span>
@@ -1857,6 +1992,24 @@ function ReportPhoto({
   const usingRemoteFallback = imageSrc === ODISHA_GARBAGE_FALLBACK_IMAGE.photo_url;
   const imageWidth = usingRemoteFallback ? ODISHA_GARBAGE_FALLBACK_IMAGE.width : width;
   const imageHeight = usingRemoteFallback ? ODISHA_GARBAGE_FALLBACK_IMAGE.height : height;
+
+  // A report with no photo of its own should say so honestly instead of
+  // silently showing a stock fallback image as if it were this report's.
+  if (!src && !thumbSrc) {
+    if (variant === "thumb") {
+      return (
+        <span className="photo-placeholder report-thumb" aria-hidden="true">
+          <Camera size={18} />
+        </span>
+      );
+    }
+    return (
+      <span className="detail-photo empty" aria-hidden="true">
+        <Camera size={28} />
+        <span>{t("detail.noPhoto")}</span>
+      </span>
+    );
+  }
 
   return (
     <img
@@ -2020,35 +2173,24 @@ function ReportDetail({
     });
   };
 
+  // Directions and calls go direct (the dialer/maps app confirms itself);
+  // only the composed BMC WhatsApp complaint gets a preview, because the
+  // user should see the exact message before it is sent.
   const prepareDirections = () => {
     // Without the exact point, searching the landmark beats routing to the ward centre.
-    const exact = hasExactLocation(report);
-    const place = `${report.address}\n${t("ward.label", { ward: report.ward_number })}`;
-    setExternalPreview({
-      action: {
-        kind: "maps",
-        value: exact ? `${report.latitude},${report.longitude}` : `${report.address}, Ward ${report.ward_number}, Bhubaneswar`
-      },
-      details: exact ? `${place}\n${report.latitude}, ${report.longitude}` : place
-    });
+    const query = hasExactLocation(report)
+      ? `${report.latitude},${report.longitude}`
+      : `${report.address}, Ward ${report.ward_number}, Bhubaneswar`;
+    window.open(`https://www.google.com/maps?q=${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
   };
 
-  const prepareCall = (label: string, value: string) => {
-    setExternalPreview({
-      action: { kind: "tel", value, label },
-      details: value
-    });
+  const prepareCall = (value: string) => {
+    window.location.href = `tel:${value}`;
   };
 
   const confirmExternalAction = () => {
     if (!externalPreview) return;
-    if (externalPreview.action.kind === "whatsapp") {
-      window.open(getWhatsAppUrl(externalPreview.action.value), "_blank", "noopener,noreferrer");
-    } else if (externalPreview.action.kind === "maps") {
-      window.open(`https://www.google.com/maps?q=${encodeURIComponent(externalPreview.action.value)}`, "_blank", "noopener,noreferrer");
-    } else {
-      window.location.href = `tel:${externalPreview.action.value}`;
-    }
+    window.open(getWhatsAppUrl(externalPreview.action.value), "_blank", "noopener,noreferrer");
     setExternalPreview(null);
   };
 
@@ -2093,7 +2235,7 @@ function ReportDetail({
             <button
               className="detail-icon-btn whatsapp-share-btn"
               onClick={() => shareReportViaWhatsApp(report, `${window.location.origin}/report/${report.id}`)}
-              aria-label={t("action.shareWhatsApp")}
+              aria-label={`${t("action.shareWhatsApp")} ${t("link.newTab")}`}
               title={t("action.shareWhatsApp")}
             >
               <MessageCircle size={17} />
@@ -2129,10 +2271,10 @@ function ReportDetail({
             className={clsx("detail-upvote-overlay", upvoted && "is-upvoted", upvoteBump && "is-bumped")}
             onClick={() => void upvote()}
             disabled={upvoted || isUpvoting}
-            aria-label={t("aria.seenThis")}
+            aria-label={upvoted ? t("action.confirmedSeen") : t("aria.seenThis")}
           >
             {isUpvoting ? <LoaderCircle className="spin" size={14} /> : <ThumbsUp size={14} />}
-            {t("action.confirmSeen")}
+            {upvoted ? t("action.confirmedSeen") : t("action.confirmSeen")}
           </button>
         </div>
 
@@ -2161,6 +2303,7 @@ function ReportDetail({
                       {report.photo_credit ? " · " : ""}
                       <a href={report.photo_source_url} target="_blank" rel="noreferrer">
                         {report.photo_source_title || report.photo_source_url}
+                        <span className="sr-only"> {t("link.newTab")}</span>
                       </a>
                     </>
                   )}
@@ -2183,7 +2326,7 @@ function ReportDetail({
           </div>
           <div className="detail-stat-divider" aria-hidden="true" />
           <div className="detail-stat detail-stat-text">
-            <strong style={{ color: "var(--blue)" }}>{CATEGORIES[report.category]}</strong>
+            <strong style={{ color: "var(--blue)" }}>{categoryLabel(report.category)}</strong>
             <span>{t("detail.statCategory")}</span>
           </div>
         </div>
@@ -2228,7 +2371,7 @@ function ReportDetail({
               <button
                 className="cleanup-teaser-chip"
                 type="button"
-                onClick={() => compareRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                onClick={() => compareRef.current?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" })}
               >
                 <CheckCircle2 size={13} />
                 {t("detail.compareToggle")}
@@ -2273,6 +2416,7 @@ function ReportDetail({
             <button className="directions-link" onClick={prepareDirections}>
               <ArrowUpRight size={15} />
               {t("action.directions")}
+              <span className="sr-only"> {t("link.newTab")}</span>
             </button>
             <div className="contact-panel">
               <div className="contact-heading">
@@ -2285,11 +2429,11 @@ function ReportDetail({
                   <MessageCircle size={16} />
                   {t("detail.whatsappBmc")}
                 </button>
-                <button onClick={() => prepareCall("BMC", BMC_NUMBER)}>
+                <button onClick={() => prepareCall(BMC_NUMBER)}>
                   <Phone size={16} />
                   {t("action.callBmc")}
                 </button>
-                <button onClick={() => prepareCall(t("detail.helpline"), BMC_HELPLINE)}>
+                <button onClick={() => prepareCall(BMC_HELPLINE)}>
                   <Phone size={16} />
                   {t("detail.helpline")}
                 </button>
@@ -2378,7 +2522,8 @@ function getPartyTextColor(party?: string): string {
 }
 
 function Avatar({ rep }: { rep?: Representative }) {
-  if (rep?.photo_url) return <img className="avatar" src={rep.photo_url} alt={rep.name} />;
+  // Decorative: every usage sits next to the representative's name as text.
+  if (rep?.photo_url) return <img className="avatar" src={rep.photo_url} alt="" />;
   const initials = (rep?.name ?? "NK")
     .split(" ")
     .filter(Boolean)
@@ -2399,9 +2544,11 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
   const [geoFailure, setGeoFailure] = useState<"denied" | "timeout" | "unavailable" | null>(null);
   const [saveError, setSaveError] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [lastSaveUnverified, setLastSaveUnverified] = useState(false);
 
   // Clean up object URLs to prevent memory leaks
   const previewRef = useRef<string | null>(null);
+  const heicProbeTokenRef = useRef(0);
   const didCheckLocationRef = useRef(false);
   useEffect(() => {
     return () => {
@@ -2424,7 +2571,9 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
       (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        const ward = findWardInGeoJson(lat, lng, data.wards, data.wardBoundaries);
+        const ward =
+          findWardInGeoJson(lat, lng, data.wards, data.wardBoundaries) ??
+          (isInsideBoundary(lat, lng, data.cityBoundary) ? findNearestWard(lat, lng, data.wards) : null);
         const result = checkCleanupProximity(report, { latitude: lat, longitude: lng }, ward?.ward_number ?? null);
         setProximity(result);
         if (!result.ok) {
@@ -2442,7 +2591,7 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
-  }, [data.wardBoundaries, data.wards, report]);
+  }, [data.cityBoundary, data.wardBoundaries, data.wards, report]);
 
   useEffect(() => {
     if (didCheckLocationRef.current) return;
@@ -2451,6 +2600,7 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
   }, [checkProximity]);
   const saveVerification = async (allowUnverified = false) => {
     setSaveError("");
+    setLastSaveUnverified(allowUnverified);
 
     if (!verifiedPosition && !allowUnverified) {
       checkProximity();
@@ -2460,8 +2610,10 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
 
     setStatus("saving");
     setUploadProgress(0);
+    let uploadedUrl: string | null = null;
     try {
       const upload = await backend.uploadReportPhoto(photo, { onProgress: setUploadProgress });
+      uploadedUrl = upload?.url ?? null;
       const delta = await backend.resolveReport(report.id, {
         photoThumbUrl: upload?.thumbUrl ?? null,
         photoUrl: upload?.url ?? null,
@@ -2474,6 +2626,8 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
       onResolved({ ...report, ...delta });
       onClose();
     } catch (caught) {
+      // The photo uploaded but the resolve failed — don't orphan the object.
+      if (uploadedUrl) void backend.deleteReportPhoto(uploadedUrl);
       setUploadProgress(null);
       setSaveError(caught instanceof Error ? caught.message : t("resolve.saveFailed"));
       setStatus("error");
@@ -2482,11 +2636,24 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
 
   const onFile = (file?: File) => {
     if (!file) return;
-    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
-    const url = URL.createObjectURL(file);
-    previewRef.current = url;
-    setPhoto(file);
-    setPreview(url);
+    const accept = () => {
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+      const url = URL.createObjectURL(file);
+      previewRef.current = url;
+      setPhoto(file);
+      setPreview(url);
+    };
+    if (isHeicFile(file)) {
+      const probeToken = ++heicProbeTokenRef.current;
+      void imageFileDecodes(file).then((decodes) => {
+        if (heicProbeTokenRef.current !== probeToken) return;
+        if (decodes) accept();
+        else setSaveError(t("resolve.errHeicPhoto"));
+      });
+      return;
+    }
+    heicProbeTokenRef.current += 1;
+    accept();
   };
 
   const isBusy = status === "locating" || status === "saving";
@@ -2528,12 +2695,8 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
           </span>
         </div>
         <label
-          className={clsx(
-            "photo-drop",
-            preview && "has-photo",
-            status !== "verified" && status !== "mismatch" && "is-disabled"
-          )}
-          aria-disabled={status !== "verified" && status !== "mismatch" ? "true" : undefined}
+          className={clsx("photo-drop", preview && "has-photo", status === "saving" && "is-disabled")}
+          aria-disabled={status === "saving" ? "true" : undefined}
         >
           {preview ? <img src={preview} alt="" /> : <Camera size={28} />}
           <span>{preview ? t("resolve.changeCleanupPhoto") : t("resolve.addCleanupPhoto")}</span>
@@ -2542,7 +2705,7 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
             type="file"
             accept="image/*"
             aria-label={t("aria.uploadProof")}
-            disabled={status !== "verified" && status !== "mismatch"}
+            disabled={status === "saving"}
             onChange={(event) => onFile(event.target.files?.[0])}
           />
         </label>
@@ -2555,7 +2718,11 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
             <UploadProgressBar label={t("resolve.uploadProgressAria")} value={uploadProgress} />
           </div>
         )}
-        <button className="primary-cta" onClick={() => void saveVerification()} disabled={isBusy || !canSave}>
+        <button
+          className="primary-cta"
+          onClick={() => void saveVerification(status === "error" ? lastSaveUnverified : false)}
+          disabled={isBusy || !canSave}
+        >
           {isBusy ? <LoaderCircle className="spin" size={17} /> : <CheckCircle2 size={17} />}
           {status === "verified" && t("resolve.submit")}
           {status === "locating" && t("resolve.verifying")}
@@ -2598,24 +2765,10 @@ function ResolveModal({ data, report, onClose, onResolved }: { data: CivicData; 
 }
 
 function ExternalAppPreview({ config, onClose, onConfirm }: { config: ExternalPreviewConfig; onClose: () => void; onConfirm: () => void }) {
-  const isWhatsAppPreview = config.action.kind === "whatsapp";
-  const isMapsPreview = config.action.kind === "maps";
-  const callLabel = config.action.kind === "tel" ? config.action.label : "";
-  const title = isWhatsAppPreview
-    ? t("preview.titleWhatsapp")
-    : isMapsPreview
-      ? t("preview.titleMaps")
-      : t("preview.titleCall", { label: callLabel });
-  const helper = isWhatsAppPreview
-    ? t("preview.body")
-    : isMapsPreview
-      ? t("preview.bodyMaps")
-      : t("preview.bodyCall", { label: callLabel });
-  const confirmLabel = isWhatsAppPreview
-    ? t("preview.confirm")
-    : isMapsPreview
-      ? t("preview.confirmMaps")
-      : t("action.call");
+  // WhatsApp-only now: tel/maps actions go direct (see prepareDirections).
+  const title = t("preview.titleWhatsapp");
+  const helper = t("preview.body");
+  const confirmLabel = t("preview.confirm");
 
   return (
     <DialogSurface layerClassName="nested-modal" className="mini-card external-preview" ariaLabel={title} onClose={onClose}>
@@ -2628,22 +2781,18 @@ function ExternalAppPreview({ config, onClose, onConfirm }: { config: ExternalPr
       </button>
       <h2>{title}</h2>
       <p>{helper}</p>
-      {isWhatsAppPreview ? (
-        <div className="whatsapp-bubble-preview">
-          <div className="whatsapp-bubble-header">
-            <span className="whatsapp-sender-dot" aria-hidden="true" />
-            <span className="whatsapp-sender-name">{t("preview.bubble")}</span>
-          </div>
-          <div className="whatsapp-bubble-body">
-            {config.details.split("\n").map((line, index) => (
-              line.trim() ? <p key={index}>{line}</p> : <br key={index} />
-            ))}
-          </div>
-          <p className="whatsapp-bubble-hint">{t("preview.hint")}</p>
+      <div className="whatsapp-bubble-preview">
+        <div className="whatsapp-bubble-header">
+          <span className="whatsapp-sender-dot" aria-hidden="true" />
+          <span className="whatsapp-sender-name">{t("preview.bubble")}</span>
         </div>
-      ) : (
-        <pre>{config.details}</pre>
-      )}
+        <div className="whatsapp-bubble-body">
+          {config.details.split("\n").map((line, index) =>
+            line.trim() ? <p key={index}>{line}</p> : <br key={index} />
+          )}
+        </div>
+        <p className="whatsapp-bubble-hint">{t("preview.hint")}</p>
+      </div>
       <div className="preview-actions">
         <button className="secondary-cta" type="button" onClick={onClose}>
           {t("preview.cancel")}
@@ -2674,45 +2823,74 @@ function DiscardReportDialog({ onCancel, onConfirm }: { onCancel: () => void; on
   );
 }
 
-function DiscardViewDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  return (
-    <DialogSurface layerClassName="nested-modal" className="mini-card discard-dialog" ariaLabel={t("form.discardViewTitle")} onClose={onCancel}>
-      <h2>{t("form.discardViewTitle")}</h2>
-      <p>{t("form.discardViewBody")}</p>
-      <div className="preview-actions">
-        <button className="secondary-cta" type="button" onClick={onCancel}>
-          {t("form.keepEditing")}
-        </button>
-        <button className="primary-cta danger" type="button" onClick={onConfirm}>
-          {t("action.discard")}
-        </button>
-      </div>
-    </DialogSurface>
-  );
-}
-
 function MyReportsSheet({ reports, reportsUnavailable = false, onRetry, navigate, onClose, onSelectReport }: { reports: GarbageReport[]; reportsUnavailable?: boolean; onRetry?: () => void | Promise<void>; navigate: (path: string) => void; onClose: () => void; onSelectReport: (report: GarbageReport) => void }) {
   const entries = useMemo(() => getMyReports(), []);
   // The public feed is capped, so look up older tracked reports individually.
   const [lookedUp, setLookedUp] = useState<GarbageReport[]>([]);
+  const [lookupDone, setLookupDone] = useState(false);
+  const [lookupFailedIds, setLookupFailedIds] = useState<ReadonlySet<string>>(new Set());
+  // Key the lookup on the missing-id signature, not the reports array
+  // identity — every realtime refresh replaces that array and would
+  // otherwise restart all lookups and flash "Checking…" on every row.
+  const missingKey = useMemo(
+    () =>
+      entries
+        .filter((entry) => !reports.some((item) => item.id === entry.id))
+        .map((entry) => entry.id)
+        .join(","),
+    [entries, reports]
+  );
   useEffect(() => {
     let cancelled = false;
-    const missing = entries.filter((entry) => !reports.some((item) => item.id === entry.id)).slice(0, 10);
-    void Promise.all(missing.map((entry) => backend.fetchReportById(entry.id).catch(() => null))).then((found) => {
-      if (!cancelled) setLookedUp(found.filter((report): report is GarbageReport => Boolean(report)));
-    });
+    setLookupDone(false);
+    setLookupFailedIds(new Set());
+    const missingIds = new Set(missingKey ? missingKey.split(",") : []);
+    const missing = entries.filter((entry) => missingIds.has(entry.id));
+    void (async () => {
+      // Look up every missing tracked report (registry caps at 50), in
+      // sequential batches of 10 so DB load stays bounded.
+      const results: { id: string; report: GarbageReport | null; failed: boolean }[] = [];
+      for (let start = 0; start < missing.length; start += 10) {
+        if (cancelled) return;
+        const batch = missing.slice(start, start + 10);
+        results.push(
+          ...(await Promise.all(
+            batch.map((entry) =>
+              backend
+                .fetchReportById(entry.id)
+                .then((report) => ({ id: entry.id, report, failed: false }))
+                .catch(() => ({ id: entry.id, report: null as GarbageReport | null, failed: true }))
+            )
+          ))
+        );
+      }
+      if (cancelled) return;
+      setLookedUp(results.map((result) => result.report).filter((report): report is GarbageReport => Boolean(report)));
+      setLookupFailedIds(new Set(results.filter((result) => result.failed).map((result) => result.id)));
+      setLookupDone(true);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [entries, reports]);
+  }, [entries, missingKey]);
   const rows = useMemo(
     () =>
       entries.map((entry) => {
         const report = reports.find((item) => item.id === entry.id) ?? lookedUp.find((item) => item.id === entry.id) ?? null;
-        const state: MyReportState = getMyReportState(report);
+        const baseState: MyReportState = getMyReportState(report);
+        // A missing report is normally just "pending review" (not public
+        // yet). Only a genuinely failed lookup is "unknown", and an
+        // in-flight one is "checking".
+        const state: MyReportState | "checking" | "unknown" = report
+          ? baseState
+          : lookupFailedIds.has(entry.id)
+            ? "unknown"
+            : lookupDone
+              ? baseState
+              : "checking";
         return { entry, report, state };
       }),
-    [entries, lookedUp, reports]
+    [entries, lookedUp, lookupDone, lookupFailedIds, reports]
   );
 
   return (
@@ -2755,7 +2933,15 @@ function MyReportsSheet({ reports, reportsUnavailable = false, onRetry, navigate
                   state === "live" && "is-live"
                 )}
               >
-                {state === "cleaned" ? t("status.cleaned") : state === "live" ? t("myReports.live") : t("myReports.inReviewOrRemoved")}
+                {state === "cleaned"
+                  ? t("status.cleaned")
+                  : state === "live"
+                    ? t("myReports.live")
+                    : state === "checking"
+                      ? t("myReports.checking")
+                      : state === "unknown"
+                        ? t("myReports.unknown")
+                        : t("myReports.inReviewOrRemoved")}
               </span>
               {report ? (
                 <button type="button" className="tiny-action my-report-view-action" onClick={() => onSelectReport(report)}>
@@ -2790,13 +2976,31 @@ function MyReportsSheet({ reports, reportsUnavailable = false, onRetry, navigate
 type ReportFormStep = 1 | 2 | 3;
 type ReportFieldKey = "photo" | "ward" | "address";
 
-function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: CivicData; reports: GarbageReport[]; onClose: () => void; onSubmit: (report: GarbageReport) => void; onViewReport: (report: GarbageReport) => void }) {
+function ReportForm({
+  data,
+  reports,
+  onClose,
+  onSubmit,
+  onInteract,
+  onRegisterCloseGuard,
+  onKeepEditing
+}: {
+  data: CivicData;
+  reports: GarbageReport[];
+  onClose: () => void;
+  onSubmit: (report: GarbageReport) => void;
+  onInteract?: () => void;
+  onRegisterCloseGuard?: (guard: () => ReportFormCloseOutcome) => void;
+  onKeepEditing?: () => void;
+}) {
   const [formStep, setFormStep] = useState<ReportFormStep>(1);
   const [wardNumber, setWardNumber] = useState("");
   const [wardSearch, setWardSearch] = useState("");
   const [wardPickerOpen, setWardPickerOpen] = useState(false);
   const [activeWardIndex, setActiveWardIndex] = useState(-1);
   const [detectedWard, setDetectedWard] = useState<Ward | null>(null);
+  const [detectedIsNearest, setDetectedIsNearest] = useState(false);
+  const detectTokenRef = useRef(0);
   const [location, setLocation] = useState<{ lat: number; lng: number; accuracy: number | null; recordedAt: string } | null>(null);
   const [locationState, setLocationState] = useState<"idle" | "locating" | "detecting" | "detected" | "manual" | "outside" | "unavailable" | "denied">("idle");
   const [address, setAddress] = useState("");
@@ -2816,7 +3020,6 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ReportFieldKey, string>>>({});
   const [formOffline, setFormOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
-  const [pendingViewReport, setPendingViewReport] = useState<GarbageReport | null>(null);
   const [shareNote, setShareNote] = useState<"idle" | "copied" | "error">("idle");
   const limit = canSubmitReport();
   const selectedWard = detectedWard ?? data.wards.find((ward) => ward.ward_number === Number(wardNumber));
@@ -2849,13 +3052,18 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
     return matches;
   }, [data.wards, selectedWard, starterWardOptions, wardSearch]);
   const visibleWardOptions = filteredWardOptions.slice(0, 8);
-  // Duplicate check: active reports within 100m of the user-provided GPS coords (review step only).
+  // Duplicate check (review step only): exact-coordinate reports within
+  // 100m of the GPS point; ward-centre-masked reports in the same ward.
+  // Without GPS, the selected ward's centre anchors the ward-level match.
   const nearbyDuplicates = useMemo(() => {
-    if (formStep !== 3 || !reports.length || !location) return [];
-    return findNearbyReports(reports, location.lat, location.lng, 100)
+    if (formStep !== 3 || !reports.length) return [];
+    const originLat = location?.lat ?? (selectedWard ? Number(selectedWard.center_lat) : NaN);
+    const originLng = location?.lng ?? (selectedWard ? Number(selectedWard.center_lng) : NaN);
+    if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) return [];
+    return findNearbyReports(reports, originLat, originLng, 100, selectedWard?.ward_number ?? null)
       .map((match: NearbyMatch) => ({ match, report: reports.find((item) => item.id === match.report.id) }))
       .filter((item): item is { match: NearbyMatch; report: GarbageReport } => Boolean(item.report));
-  }, [formStep, location, reports]);
+  }, [formStep, location, reports, selectedWard]);
   const progressLabel =
     formStep === 1
       ? t("form.chooseArea")
@@ -2869,11 +3077,14 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
         ? t("form.step2Title")
         : t("form.step3Title");
   const hasUnsavedInput =
-    Boolean(wardNumber || detectedWard || location || address.trim() || photo) || severity !== "medium" || category !== "mixed";
+    Boolean(wardNumber || wardSearch.trim() || detectedWard || location || address.trim() || photo) ||
+    severity !== "medium" ||
+    category !== "mixed";
 
   // Track the current object URL so we can revoke it when the user picks a
   // new photo (preventing Blob URL memory leaks on repeated retakes).
   const photoPreviewRef = useRef<string | null>(null);
+  const heicProbeTokenRef = useRef(0);
   const wardSearchRef = useRef<HTMLInputElement | null>(null);
   const successRef = useRef<HTMLDivElement | null>(null);
   const shareNoteTimerRef = useRef<number | null>(null);
@@ -2927,7 +3138,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
   }, [submitting]);
 
   const guideToWardSearch = useCallback(() => {
-    window.setTimeout(() => wardSearchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
+    window.setTimeout(() => wardSearchRef.current?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "center" }), 200);
     window.setTimeout(() => wardSearchRef.current?.focus({ preventScroll: true }), 350);
   }, []);
 
@@ -2966,18 +3177,20 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
     }
   }, [selectedWard, submittedReport]);
 
-  const requestClose = useCallback(() => {
-    if (submitting) return;
+  const requestClose = useCallback((): ReportFormCloseOutcome => {
+    if (submitting) return "blocked";
     if (submitSuccess || !hasUnsavedInput) {
       onClose();
-      return;
+      return "closed";
     }
     setShowDiscardConfirm(true);
+    return "discard-shown";
   }, [hasUnsavedInput, onClose, submitSuccess, submitting]);
 
-  const requestViewReport = (report: GarbageReport) => {
-    setPendingViewReport(report);
-  };
+  // Let the parent's Back-button sentinel route through this guard.
+  useEffect(() => {
+    onRegisterCloseGuard?.(requestClose);
+  }, [onRegisterCloseGuard, requestClose]);
 
   const announce = useCallback((message: string) => {
     setLiveMessage("");
@@ -2994,7 +3207,11 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
   };
 
   const chooseWard = (ward: Ward) => {
+    // Invalidate any in-flight GPS detection so its late callback cannot
+    // overwrite this manual choice.
+    detectTokenRef.current += 1;
     setDetectedWard(null);
+    setDetectedIsNearest(false);
     setLocation(null);
     setWardNumber(String(ward.ward_number));
     setWardSearch(getWardSelectLabel(ward));
@@ -3083,22 +3300,33 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
       guideToWardSearch();
       return;
     }
+    const detectToken = ++detectTokenRef.current;
     setLocationState("locating");
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (detectTokenRef.current !== detectToken) return;
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
         const accuracy = Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null;
         setLocation({ lat, lng, accuracy, recordedAt: new Date(position.timestamp || Date.now()).toISOString() });
         if (!isInsideBoundary(lat, lng, data.cityBoundary)) {
+          // A fix outside the city must not stay paired with a previously
+          // detected ward — otherwise Submit would store these coordinates
+          // against that ward. Clear both and force a manual re-pick.
+          setLocation(null);
+          setDetectedWard(null);
+          setDetectedIsNearest(false);
+          setWardNumber("");
           setLocationState("outside");
           guideToWardSearch();
           return;
         }
         setLocationState("detecting");
-        const ward = findWardInGeoJson(lat, lng, data.wards, data.wardBoundaries) ?? findNearestWard(lat, lng, data.wards);
+        const exactWard = findWardInGeoJson(lat, lng, data.wards, data.wardBoundaries);
+        const ward = exactWard ?? findNearestWard(lat, lng, data.wards);
         if (ward) {
           setDetectedWard(ward);
+          setDetectedIsNearest(!exactWard);
           setWardNumber(String(ward.ward_number));
           setWardSearch(getWardSelectLabel(ward));
           setWardPickerOpen(false);
@@ -3110,6 +3338,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
         }
       },
       (geoError) => {
+        if (detectTokenRef.current !== detectToken) return;
         setLocationState(geoError.code === geoError.PERMISSION_DENIED ? "denied" : "manual");
         guideToWardSearch();
       },
@@ -3119,15 +3348,32 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
 
   const onFile = (file?: File) => {
     if (!file) return;
-    if (photoPreviewRef.current) URL.revokeObjectURL(photoPreviewRef.current);
-    const url = URL.createObjectURL(file);
-    photoPreviewRef.current = url;
-    setPhoto(file);
-    setPhotoPreview(url);
-    clearFieldError("photo");
+    const accept = () => {
+      if (photoPreviewRef.current) URL.revokeObjectURL(photoPreviewRef.current);
+      const url = URL.createObjectURL(file);
+      photoPreviewRef.current = url;
+      setPhoto(file);
+      setPhotoPreview(url);
+      clearFieldError("photo");
+    };
+    if (isHeicFile(file)) {
+      // Browsers without HEIC decoding (most non-Safari) would store a
+      // photo nobody can render — reject at pick time with a clear reason.
+      // Token guards against a slower stale probe overwriting a newer pick.
+      const probeToken = ++heicProbeTokenRef.current;
+      void imageFileDecodes(file).then((decodes) => {
+        if (heicProbeTokenRef.current !== probeToken) return;
+        if (decodes) accept();
+        else setFieldErrors((current) => ({ ...current, photo: t("form.errHeic") }));
+      });
+      return;
+    }
+    heicProbeTokenRef.current += 1;
+    accept();
   };
 
   const removePhoto = () => {
+    heicProbeTokenRef.current += 1;
     if (photoPreviewRef.current) URL.revokeObjectURL(photoPreviewRef.current);
     photoPreviewRef.current = null;
     setPhoto(null);
@@ -3137,7 +3383,10 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
   const locationHelp = (() => {
     if (locationState === "locating") return t("form.helpLocating");
     if (locationState === "detecting") return t("form.helpDetecting");
-    if (locationState === "detected") return t("form.helpDetected", { ward: selectedWard?.ward_number ?? "" });
+    if (locationState === "detected")
+      return detectedIsNearest
+        ? t("form.helpNearest", { ward: selectedWard?.ward_number ?? "" })
+        : t("form.helpDetected", { ward: selectedWard?.ward_number ?? "" });
     if (locationState === "outside") return t("form.helpOutside");
     if (locationState === "denied") return t("form.helpDenied");
     if (locationState === "unavailable") return t("form.helpUnavailable");
@@ -3182,10 +3431,12 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
     setSubmitting(true);
     setUploadProgress(null);
     const slowTimer = window.setTimeout(() => setSlowSubmit(true), 4500);
+    let uploadedUrl: string | null = null;
     try {
       setSubmitStage("uploading");
       setUploadProgress(0);
       const upload = await backend.uploadReportPhoto(photo, { onProgress: setUploadProgress });
+      uploadedUrl = upload.url;
       const input: NewReportInput = {
         latitude: gpsLocation?.lat ?? selectedWard.center_lat,
         longitude: gpsLocation?.lng ?? selectedWard.center_lng,
@@ -3213,8 +3464,11 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
       setSubmittedReviewStatus(submitted.moderation_status ?? "flagged");
       setSubmittedReport(submitted);
       setSubmitSuccess(true);
+      onInteract?.();
       navigator.vibrate?.(35);
     } catch (caught) {
+      // Photo uploaded but submit failed — clean up the orphaned object.
+      if (uploadedUrl) void backend.deleteReportPhoto(uploadedUrl);
       console.error("Submit failed", caught);
       const rawMessage = caught instanceof Error ? caught.message : "";
       const lowered = rawMessage.toLowerCase();
@@ -3235,7 +3489,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
   };
 
   return (
-    <DialogSurface ariaLabel={t("action.reportGarbage")} className="form-sheet" disableEscape={showDiscardConfirm || Boolean(pendingViewReport)} onClose={requestClose}>
+    <DialogSurface ariaLabel={t("action.reportGarbage")} className="form-sheet" disableEscape={showDiscardConfirm} onClose={requestClose}>
       {formStep > 1 && (
         <button className="sheet-back-button form-back" type="button" onClick={goToPreviousStep}>
           <ChevronLeft size={16} />
@@ -3250,10 +3504,12 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
           <p className="eyebrow">{t("form.eyebrow")}</p>
           <h2>{t("action.reportGarbage")}</h2>
           <p>
-            <strong>{currentStepTitle}</strong>{" "}
-            {formStep === 1 && t("form.step1Subtitle")}
-            {formStep === 2 && t("form.step2Subtitle")}
-            {formStep === 3 && t("form.step3Subtitle")}
+            <strong>{currentStepTitle}</strong>
+            <span className="form-step-subtitle">
+              {formStep === 1 && t("form.step1Subtitle")}
+              {formStep === 2 && t("form.step2Subtitle")}
+              {formStep === 3 && t("form.step3Subtitle")}
+            </span>
           </p>
         </div>
       </div>
@@ -3417,10 +3673,9 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
                       const isSelected = selectedWard?.ward_number === ward.ward_number;
                       const isActive = activeWardIndex === index;
                       return (
-                        <button
+                        <div
                           id={`report-ward-option-${ward.ward_number}`}
                           key={ward.ward_number}
-                          type="button"
                           role="option"
                           aria-selected={isSelected}
                           aria-current={isActive ? "true" : undefined}
@@ -3432,7 +3687,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
                         >
                           <strong>{wardLabel}</strong>
                           <small>{ward.locality_name || ward.assembly_constituency}</small>
-                        </button>
+                        </div>
                       );
                     })
                   ) : (
@@ -3513,7 +3768,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
 
       {formStep === 3 && (
         <section className="wizard-panel" aria-labelledby="report-step-review">
-          {!location && <p className="muted">{t("dupes.noGps")}</p>}
+          {!location && nearbyDuplicates.length === 0 && <p className="muted">{t("dupes.noGps")}</p>}
           {nearbyDuplicates.length > 0 && (
             <div className="notice amber duplicate-warning" role="alert">
               <CircleAlert size={16} />
@@ -3521,10 +3776,19 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
                 <strong>{t("dupes.title")}</strong>
                 {nearbyDuplicates.slice(0, 2).map(({ match, report: nearby }) => (
                   <span className="duplicate-match" key={nearby.id}>
-                    <em>{nearby.address}</em> · {t("dupes.metersAway", { count: Math.max(1, Math.round(match.distanceMeters)) })}
-                    <button type="button" className="tiny-action duplicate-view-action" onClick={() => requestViewReport(nearby)}>
+                    <em>{nearby.address}</em> ·{" "}
+                    {match.wardLevel
+                      ? t("dupes.sameWard")
+                      : t("dupes.metersAway", { count: Math.max(1, Math.round(match.distanceMeters)) })}
+                    <a
+                      href={`/report/${nearby.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="tiny-action duplicate-view-action"
+                    >
                       {t("dupes.viewReport")}
-                    </button>
+                      <span className="sr-only"> {t("link.newTab")}</span>
+                    </a>
                   </span>
                 ))}
                 {nearbyDuplicates.length > 2 && (
@@ -3542,12 +3806,38 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
           </div>
           <div className="field">
             <span id="report-severity-label">{t("form.severityQuestion")}</span>
-            <div className="option-grid" role="radiogroup" aria-labelledby="report-severity-label">
+            <div
+              className="option-grid"
+              role="radiogroup"
+              aria-labelledby="report-severity-label"
+              onKeyDown={(event) => {
+                const keys = Object.keys(SEVERITY) as SeverityKey[];
+                const current = keys.indexOf(severity);
+                let next = current;
+                if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (current + 1) % keys.length;
+                else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (current - 1 + keys.length) % keys.length;
+                else if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = keys.length - 1;
+                else return;
+                event.preventDefault();
+                setSeverity(keys[next]);
+                document.getElementById(`severity-option-${keys[next]}`)?.focus();
+              }}
+            >
               {Object.keys(SEVERITY).map((key) => (
-                <button type="button" role="radio" aria-checked={severity === key} className={clsx(severity === key && "is-selected")} onClick={() => setSeverity(key as SeverityKey)} key={key}>
+                <button
+                  id={`severity-option-${key}`}
+                  tabIndex={severity === key ? 0 : -1}
+                  type="button"
+                  role="radio"
+                  aria-checked={severity === key}
+                  className={clsx(severity === key && "is-selected")}
+                  onClick={() => setSeverity(key as SeverityKey)}
+                  key={key}
+                >
                   <SeverityMark severityKey={key as SeverityKey} />
                   <strong>{severityLabel(key as SeverityKey)}</strong>
-                  <small>{SEVERITY_SHORT_DESCRIPTIONS[key as SeverityKey]}</small>
+                  <small>{t(SEVERITY_SHORT_DESCRIPTIONS[key as SeverityKey])}</small>
                 </button>
               ))}
             </div>
@@ -3555,9 +3845,9 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
           <label className="field">
             <span>{t("form.categoryLabel")}</span>
             <select value={category} onChange={(event) => setCategory(event.target.value as WasteCategory)}>
-              {Object.entries(CATEGORIES).map(([key, value]) => (
+              {Object.keys(CATEGORIES).map((key) => (
                 <option key={key} value={key}>
-                  {value}
+                  {categoryLabel(key as WasteCategory)}
                 </option>
               ))}
             </select>
@@ -3582,6 +3872,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
           <p className="warning-text" role="alert">{t("form.slowWarning")}</p>
         )}
         {formOffline && <p className="warning-text" role="alert">{t("form.offlineWarning")}</p>}
+        {!limit.allowed && <p className="warning-text" role="alert">{t("quota.exhausted", { total: limit.total })}</p>}
         {formError && <p className="warning-text" role="alert">{formError}</p>}
         <div className="form-footer-meta">
           <p className="anonymous form-trust-badge">
@@ -3597,11 +3888,11 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
             </button>
           )}
           {formStep < 3 ? (
-            <button className="primary-cta" type="button" onClick={goToNextStep}>
+            <button className="primary-cta" type="button" onClick={goToNextStep} disabled={!limit.allowed}>
               {t("form.next")}
             </button>
           ) : (
-            <button className={clsx("primary-cta", formOffline && "is-offline")} onClick={() => void submit()} disabled={submitting || submitSuccess || formOffline}>
+            <button className={clsx("primary-cta", formOffline && "is-offline")} onClick={() => void submit()} disabled={submitting || submitSuccess || formOffline || !limit.allowed}>
               {submitting ? <LoaderCircle className="spin" size={17} /> : submitSuccess ? <CheckCircle2 size={17} /> : <Send size={17} />}
               {submitSuccess ? t("form.submitted") : submitting ? submitProgressText : formOffline ? t("form.offlineButton") : t("action.submit")}
             </button>
@@ -3612,20 +3903,13 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
       )}
       {showDiscardConfirm && (
         <DiscardReportDialog
-          onCancel={() => setShowDiscardConfirm(false)}
+          onCancel={() => {
+            setShowDiscardConfirm(false);
+            onKeepEditing?.();
+          }}
           onConfirm={() => {
             setShowDiscardConfirm(false);
             onClose();
-          }}
-        />
-      )}
-      {pendingViewReport && (
-        <DiscardViewDialog
-          onCancel={() => setPendingViewReport(null)}
-          onConfirm={() => {
-            const target = pendingViewReport;
-            setPendingViewReport(null);
-            onViewReport(target);
           }}
         />
       )}
@@ -3636,6 +3920,7 @@ function ReportForm({ data, reports, onClose, onSubmit, onViewReport }: { data: 
 function ProfileSheet({
   selection,
   data,
+  navigate,
   onBackToReport,
   onClose,
   returnReport,
@@ -3643,6 +3928,7 @@ function ProfileSheet({
 }: {
   selection: Exclude<RouteSelection, null>;
   data: CivicData;
+  navigate: PublicAppProps["navigate"];
   onBackToReport?: () => void;
   onClose: () => void;
   returnReport?: GarbageReport | null;
@@ -3664,11 +3950,20 @@ function ProfileSheet({
     [data.reports, data.wards, rep?.constituency, selection.type, ward]
   );
   const activeReports = profileReports.filter((report) => report.status !== "resolved");
+  const sortedProfileReports = [...profileReports].sort((a, b) => (b.upvote_count ?? 0) - (a.upvote_count ?? 0));
+  const constituencyWards = !isWard && rep
+    ? data.wards
+        .filter((item) =>
+          selection.type === "mla"
+            ? item.assembly_constituency === rep.constituency
+            : item.parliamentary_constituency === rep.constituency
+        )
+        .sort((a, b) => a.ward_number - b.ward_number)
+    : [];
   const wardName = getDistinctWardName(ward);
   const wardMla = ward ? data.representatives.find((item) => item.role === "mla" && item.constituency === ward.assembly_constituency) : null;
   const wardMp = ward ? data.representatives.find((item) => item.role === "mp" && item.constituency === ward.parliamentary_constituency) : null;
   const contactRep = rep ?? wardMla;
-  const [externalPreview, setExternalPreview] = useState<ExternalPreviewConfig | null>(null);
   const [shareNote, setShareNote] = useState<"idle" | "copied" | "error">("idle");
   const shareNoteTimerRef = useRef<number | null>(null);
   const averageActiveDays = Math.round(activeReports.reduce((sum, report) => sum + daysActive(report.created_at), 0) / Math.max(1, activeReports.length));
@@ -3678,13 +3973,6 @@ function ProfileSheet({
       if (shareNoteTimerRef.current != null) window.clearTimeout(shareNoteTimerRef.current);
     };
   }, []);
-
-  const previewCall = (label: string, value: string) => {
-    setExternalPreview({
-      action: { kind: "tel", value, label },
-      details: value
-    });
-  };
 
   const shareWardData = async () => {
     if (!ward) return;
@@ -3710,14 +3998,6 @@ function ProfileSheet({
       console.error("Share failed", caught);
       setShareNote("error");
     }
-  };
-
-  const confirmProfileExternalAction = () => {
-    if (!externalPreview) return;
-    if (externalPreview.action.kind === "tel") {
-      window.location.href = `tel:${externalPreview.action.value}`;
-    }
-    setExternalPreview(null);
   };
 
   if (isWard && !ward) {
@@ -3788,7 +4068,6 @@ function ProfileSheet({
           : t("profile.sheetRep", { name: rep?.name ?? selection.id })
       }
       className="profile-sheet"
-      disableEscape={Boolean(externalPreview)}
       onClose={onClose}
     >
         <button className="sheet-back-button" type="button" onClick={onBackToReport ?? onClose}>
@@ -3818,26 +4097,64 @@ function ProfileSheet({
           <div className="elected-reps-section">
             <p className="eyebrow elected-reps-eyebrow">{t("profile.repsForWard")}</p>
             <div className="elected-reps-grid">
-              <div className="elected-rep-card">
-                <Avatar rep={wardMla ?? undefined} />
-                <strong>{wardMla?.name ?? t("profile.notMapped")}</strong>
-                <span className="elected-rep-role" style={{ color: getPartyTextColor(wardMla?.party) }}>
-                  {wardMla ? `${wardMla.party} · MLA` : `${ward.assembly_constituency} · MLA`}
-                </span>
-              </div>
-              <div className="elected-rep-card">
-                <Avatar rep={wardMp ?? undefined} />
-                <strong>{wardMp?.name ?? t("profile.notMapped")}</strong>
-                <span className="elected-rep-role" style={{ color: getPartyTextColor(wardMp?.party) }}>
-                  {wardMp ? `${wardMp.party} · MP` : `${ward.parliamentary_constituency} · MP`}
-                </span>
-              </div>
+              {wardMla ? (
+                <button
+                  type="button"
+                  className="elected-rep-card"
+                  onClick={() => navigate(getRouteSelectionPath({ type: "mla", id: wardMla.constituency }))}
+                >
+                  <Avatar rep={wardMla} />
+                  <strong>{wardMla.name}</strong>
+                  <span className="elected-rep-role" style={{ color: getPartyTextColor(wardMla.party) }}>
+                    {wardMla.party} · MLA
+                  </span>
+                </button>
+              ) : (
+                <div className="elected-rep-card">
+                  <Avatar rep={undefined} />
+                  <strong>{t("profile.notMapped")}</strong>
+                  <span className="elected-rep-role">{ward.assembly_constituency} · MLA</span>
+                </div>
+              )}
+              {wardMp ? (
+                <button
+                  type="button"
+                  className="elected-rep-card"
+                  onClick={() => navigate(getRouteSelectionPath({ type: "mp", id: wardMp.constituency }))}
+                >
+                  <Avatar rep={wardMp} />
+                  <strong>{wardMp.name}</strong>
+                  <span className="elected-rep-role" style={{ color: getPartyTextColor(wardMp.party) }}>
+                    {wardMp.party} · MP
+                  </span>
+                </button>
+              ) : (
+                <div className="elected-rep-card">
+                  <Avatar rep={undefined} />
+                  <strong>{t("profile.notMapped")}</strong>
+                  <span className="elected-rep-role">{ward.parliamentary_constituency} · MP</span>
+                </div>
+              )}
             </div>
           </div>
         ) : (
           <div className="accountability-card">
             <h3>{selection.type === "mla" ? t("profile.assemblyAreas") : t("profile.wardsHeading")}</h3>
             <p>{t("profile.constituencyHelp")}</p>
+            {constituencyWards.length > 0 && (
+              <div className="profile-ward-list">
+                {constituencyWards.map((item) => (
+                  <button
+                    key={item.ward_number}
+                    type="button"
+                    className="chip-button"
+                    onClick={() => navigate(getRouteSelectionPath({ type: "ward", id: String(item.ward_number) }))}
+                  >
+                    {t("ward.label", { ward: item.ward_number })}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {isWard && ward && (
@@ -3856,11 +4173,11 @@ function ProfileSheet({
           <div className="rep-contact-card">
             <h3>{isWard ? t("profile.contactTitle") : t("profile.contactGeneric")}</h3>
             {contactRep.phone && (
-              <button className="rep-contact-row" type="button" onClick={() => previewCall(contactRep.name, contactRep.phone ?? "")}>
+              <a className="rep-contact-row" href={`tel:${contactRep.phone}`}>
                 <Phone size={14} />
                 <span className="sr-only">{t("profile.phone")}</span>
                 <span>{contactRep.phone}</span>
-              </button>
+              </a>
             )}
             {contactRep.email && (
               <a className="rep-contact-row" href={`mailto:${contactRep.email}`}>
@@ -3874,19 +4191,21 @@ function ProfileSheet({
                 <ExternalLink size={14} />
                 <span className="sr-only">{t("profile.twitter")}</span>
                 <span>@{contactRep.twitter_handle.replace(/^@/, "")}</span>
+                <span className="sr-only"> {t("link.newTab")}</span>
               </a>
             )}
             {contactRep.profile_url && (
               <a className="rep-contact-row" href={contactRep.profile_url} target="_blank" rel="noreferrer">
                 <ArrowUpRight size={14} />
                 <span>{t("profile.website")}</span>
+                <span className="sr-only"> {t("link.newTab")}</span>
               </a>
             )}
           </div>
         )}
         <h3>{t("profile.topLocations")}</h3>
         <ReportList
-          reports={profileReports}
+          reports={sortedProfileReports}
           resetKey={`${selection.type}:${selection.id}`}
           wards={data.wards}
           representatives={data.representatives}
@@ -3895,13 +4214,6 @@ function ProfileSheet({
           emptyDescription={t("profile.emptyDescription")}
           onSelect={onSelectReport}
         />
-      {externalPreview && (
-        <ExternalAppPreview
-          config={externalPreview}
-          onClose={() => setExternalPreview(null)}
-          onConfirm={confirmProfileExternalAction}
-        />
-      )}
     </DialogSurface>
   );
 }
@@ -3934,14 +4246,16 @@ function AboutSheet({ onClose, onOpenChangelog }: { onClose: () => void; onOpenC
           <p>{t("about.coverage", { total: BMC_CONTACTS.total_wards, start: wardStart, end: wardEnd })}</p>
         </div>
         <div className="social-row">
-          <a href="https://x.com/MrinallSamal" target="_blank" rel="noreferrer" aria-label={t("about.followXAria")}>
+          <a href="https://x.com/MrinallSamal" target="_blank" rel="noreferrer" aria-label={`${t("about.followXAria")} ${t("link.newTab")}`}>
             {t("about.followUpdates")} <ExternalLink size={13} />
           </a>
           <a href="https://x.com/realmojojojo_" target="_blank" rel="noreferrer">
             {t("about.builtBy")}
+            <span className="sr-only"> {t("link.newTab")}</span>
           </a>
           <a href="https://ammaodisha.me" target="_blank" rel="noreferrer">
             ammaodisha.me
+            <span className="sr-only"> {t("link.newTab")}</span>
           </a>
           <button
             className="secondary-cta compact"
@@ -4076,7 +4390,7 @@ function TelegramToast({ trigger }: { trigger: boolean }) {
         <strong>{t("telegram.text")}</strong>
         {t("telegram.textSub")}
       </span>
-      <a href="https://t.me/+23jgBr4Gz6BkYTFl" target="_blank" rel="noreferrer" aria-label={t("aria.joinTelegram")}>
+      <a href="https://t.me/+23jgBr4Gz6BkYTFl" target="_blank" rel="noreferrer" aria-label={`${t("aria.joinTelegram")} ${t("link.newTab")}`}>
         {t("telegram.join")}
       </a>
     </div>

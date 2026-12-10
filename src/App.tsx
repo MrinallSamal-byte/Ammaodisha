@@ -37,6 +37,8 @@ export default function App() {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [connStatus, setConnStatus] = useState<RealtimeConnectionStatus>("live");
   const [showingSaved, setShowingSaved] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadingSlow, setLoadingSlow] = useState(false);
   const isAdmin = path === "/admin";
   useLang();
 
@@ -47,17 +49,38 @@ export default function App() {
 
     let cancelled = false;
 
-    backend
-      .fetchCivicData()
+    // Supabase queries have no built-in timeout, so a stalled network would
+    // otherwise leave the skeleton on screen forever. Race the load against
+    // a deadline: on timeout we fall through to the saved snapshot (or the
+    // error screen with Retry) instead of hanging.
+    const LOAD_TIMEOUT_MS = 12_000;
+    const slowTimer = globalThis.setTimeout(() => {
+      if (!cancelled) setLoadingSlow(true);
+    }, 6_000);
+    let deadlineTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
+    const loadWithDeadline = Promise.race([
+      backend.fetchCivicData(),
+      new Promise<never>((_, reject) => {
+        deadlineTimer = globalThis.setTimeout(() => reject(new Error(t("app.loadTimeout"))), LOAD_TIMEOUT_MS);
+      })
+    ]);
+
+    loadWithDeadline
       .then((nextData) => {
         if (cancelled) return;
+        globalThis.clearTimeout(slowTimer);
+        globalThis.clearTimeout(deadlineTimer);
+        setLoadingSlow(false);
         setData(nextData);
         setLastRefreshedAt(new Date().toISOString());
         void saveSnapshot(nextData);
       })
       .catch(async (caught) => {
+        globalThis.clearTimeout(slowTimer);
+        globalThis.clearTimeout(deadlineTimer);
         const snapshot = await loadSnapshot();
         if (cancelled) return;
+        setLoadingSlow(false);
         if (snapshot) {
           setData(snapshot.data);
           setLastRefreshedAt(snapshot.savedAt);
@@ -77,7 +100,7 @@ export default function App() {
           if (cancelled) return;
           setData((prev) => {
             if (!prev) return prev;
-            const next = { ...prev, reports: nextReports };
+            const next = { ...prev, reports: nextReports, reportsTruncated: backend.reportsTruncated?.() ?? prev.reportsTruncated };
             void saveSnapshot(next);
             return next;
           });
@@ -91,10 +114,12 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      globalThis.clearTimeout(slowTimer);
+      globalThis.clearTimeout(deadlineTimer);
       window.removeEventListener("online", refresh);
       unsubscribe();
     };
-  }, [isAdmin]);
+  }, [isAdmin, loadAttempt]);
 
   useEffect(() => {
     const onPop = () => {
@@ -105,8 +130,9 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const navigate = useCallback((nextPath: string, state: RouteHistoryState = {}) => {
-    window.history.pushState(state, "", nextPath);
+  const navigate = useCallback((nextPath: string, state: RouteHistoryState = {}, options: { replace?: boolean } = {}) => {
+    if (options.replace) window.history.replaceState(state, "", nextPath);
+    else window.history.pushState(state, "", nextPath);
     setPath(nextPath);
     setRouteState(state);
   }, []);
@@ -136,7 +162,15 @@ export default function App() {
         <img src="/logo.png" alt="Amma Odisha" />
         <h1>{t("app.loadErrorTitle")}</h1>
         <p>{t("app.loadErrorBody")}<br /><small>{error}</small></p>
-        <button onClick={() => location.reload()}>{t("app.reload")}</button>
+        <button
+          onClick={() => {
+            setError("");
+            setLoadingSlow(false);
+            setLoadAttempt((attempt) => attempt + 1);
+          }}
+        >
+          {t("action.retry")}
+        </button>
       </main>
     );
   }
@@ -146,6 +180,7 @@ export default function App() {
       <main className="loading-state">
         <img src="/logo.png" alt="Amma Odisha" />
         <p role="status">{t("app.loading")}</p>
+        {loadingSlow && <p className="loading-slow-hint">{t("app.loadingSlow")}</p>}
         <span className="loading-progress" aria-hidden="true" />
         <div className="loading-skeleton-list" aria-hidden="true">
           <span />

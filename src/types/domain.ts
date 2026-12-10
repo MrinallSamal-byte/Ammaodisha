@@ -149,6 +149,8 @@ export interface CivicData {
   wardBoundaries: WardFeatureCollection;
   representatives: Representative[];
   reports: GarbageReport[];
+  /** True when the feed was capped (newest 500) and older reports are omitted. */
+  reportsTruncated?: boolean;
 }
 
 export interface AdminStats {
@@ -163,10 +165,23 @@ export type RealtimeConnectionStatus = "live" | "reconnecting" | "offline";
 export interface AdminQueuePage {
   reports: GarbageReport[];
   hasMore: boolean;
+  /**
+   * Membership fingerprint of the queue for this status (count + id hash +
+   * newest created_at). Changes on any insert/delete/moderation flip, so
+   * paginated refetches can detect concurrent mutation and abort instead
+   * of assembling a torn snapshot. Optional: older edge deployments omit it.
+   */
+  queueVersion?: string;
 }
 
 export interface ModerateReportOptions {
   rejectionReason?: string;
+  /** Optimistic-concurrency guard: fail if the report left this status already. */
+  expectedStatus?: ModerationStatus;
+}
+
+export interface BulkModerateOptions {
+  expectedStatus?: ModerationStatus;
 }
 
 export interface Backend {
@@ -182,7 +197,11 @@ export interface Backend {
   adminStats(adminKey: string): Promise<AdminStats>;
   adminQueue(adminKey: string, offset?: number, status?: ModerationStatus): Promise<AdminQueuePage>;
   moderateReport(adminKey: string, reportId: string, status: ModerationStatus, options?: ModerateReportOptions): Promise<void>;
-  bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus): Promise<void>;
+  bulkModerate(adminKey: string, reportIds: string[], decision: ModerationStatus, options?: BulkModerateOptions): Promise<void>;
+  /** Best-effort removal of an uploaded photo (orphan cleanup after failed submits). */
+  deleteReportPhoto(url: string): Promise<void>;
+  /** Whether the last feed fetch hit the 500-row cap (older reports omitted). */
+  reportsTruncated?(): boolean;
   swapDuplicate(adminKey: string, reportId: string, existingId: string): Promise<void>;
   rejectBoth(adminKey: string, reportId: string, existingId: string): Promise<void>;
   subscribeToChanges(callback: () => void, onStatus?: (status: RealtimeConnectionStatus) => void): () => void;

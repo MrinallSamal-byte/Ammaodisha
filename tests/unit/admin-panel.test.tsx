@@ -110,7 +110,8 @@ describe("AdminPanel", () => {
 
     await waitFor(() =>
       expect(backendMocks.moderateReport).toHaveBeenCalledWith("test-admin-key", "r1", "rejected", {
-        rejectionReason: "Duplicate: same spot"
+        rejectionReason: "Duplicate: same spot",
+        expectedStatus: "flagged"
       })
     );
     expect(screen.queryByText(/Test Address/i)).not.toBeInTheDocument();
@@ -127,7 +128,9 @@ describe("AdminPanel", () => {
     backendMocks.moderateReport.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /undo/i }));
 
-    await waitFor(() => expect(backendMocks.moderateReport).toHaveBeenCalledWith("test-admin-key", "r1", "flagged"));
+    await waitFor(() =>
+      expect(backendMocks.moderateReport).toHaveBeenCalledWith("test-admin-key", "r1", "flagged", { expectedStatus: "rejected" })
+    );
     expect(await screen.findByText(/Test Address/i)).toBeInTheDocument();
   });
 
@@ -156,17 +159,29 @@ describe("AdminPanel", () => {
     });
 
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-    fireEvent.click(screen.getByRole("button", { name: /Approve All/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Approve loaded/i }));
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("4"));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("4 loaded"));
     expect(backendMocks.bulkModerate).not.toHaveBeenCalled();
 
     confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: /Approve All/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Approve loaded/i }));
 
     await waitFor(() =>
-      expect(backendMocks.bulkModerate).toHaveBeenCalledWith("test-admin-key", ["r1", "r2", "r3", "r4"], "approved")
+      expect(backendMocks.bulkModerate).toHaveBeenCalledWith("test-admin-key", ["r1", "r2", "r3", "r4"], "approved", {
+        expectedStatus: "flagged"
+      })
     );
+  });
+
+  it("closes reject popover with Escape while the select is focused", async () => {
+    await renderLoggedInAdmin({ reports: [makeReport()] });
+    fireEvent.click(screen.getByRole("button", { name: /^Reject$/i }));
+    const select = await screen.findByLabelText(/Rejection reason/i);
+    // autoFocus puts keyboard focus on the select; Escape must still close
+    // (the global handler checks Escape before its input-type guard).
+    fireEvent.keyDown(select, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText(/Rejection reason/i)).not.toBeInTheDocument());
   });
 
   it("closes the fullscreen photo viewer with Escape", async () => {

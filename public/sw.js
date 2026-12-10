@@ -1,8 +1,8 @@
-const VERSION = "v2";
+const VERSION = "v3";
 const CACHE_NAME = "ao-static-" + VERSION;
 const BYPASS_PATTERN = /(\/api\.|supabase|functions|chrome-extension)/i;
 const SHELL_URL = "/index.html";
-const SHELL_EXTRAS = ["/manifest.json", "/logo.png", "/Favicon.svg", "/bmc-boundary.json", "/bbsr-political-mapping.json"];
+const SHELL_EXTRAS = ["/manifest.json", "/logo.png", "/Favicon.svg", "/bmc-boundary.json", "/bbsr-political-mapping.json", "/ward-boundaries.json"];
 
 // Cache everything needed to start offline: the HTML, its entry assets, and the
 // lazy chunks (map), which are only named inside the entry script.
