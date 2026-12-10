@@ -224,3 +224,4 @@ One docs-only improvement per PR during December 2026:
 - [App limits and constants — testing notes](docs/dec-2026-notes/073-app-limits-and-constants-testing-notes.md) (2026-12-10)
 - [Map markers and coverage — testing notes](docs/dec-2026-notes/074-map-markers-and-coverage-testing-notes.md) (2026-12-10)
 - [Supabase seeding scripts — testing notes](docs/dec-2026-notes/075-supabase-seeding-scripts-testing-notes.md) (2026-12-10)
+- [Supabase health check script — testing notes](docs/dec-2026-notes/076-supabase-health-check-script-testing-notes.md) (2026-12-10)
