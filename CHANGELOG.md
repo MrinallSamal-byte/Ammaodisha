@@ -82,3 +82,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-10: Add supabase health check script testing notes note (Dec 2026 docs #076).
 - 2026-12-10: Add ward and boundary data testing notes note (Dec 2026 docs #077).
 - 2026-12-10: Add service worker and pwa cache testing notes note (Dec 2026 docs #078).
+- 2026-12-10: Add pwa manifest testing notes note (Dec 2026 docs #079).
