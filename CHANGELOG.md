@@ -92,3 +92,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-11: Add duplicate report detection maintenance checklist note (Dec 2026 docs #086).
 - 2026-12-11: Add report escalation rules maintenance checklist note (Dec 2026 docs #087).
 - 2026-12-11: Add geolocation helpers maintenance checklist note (Dec 2026 docs #088).
+- 2026-12-12: Add internationalisation service maintenance checklist note (Dec 2026 docs #089).
