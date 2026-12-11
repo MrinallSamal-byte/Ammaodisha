@@ -233,3 +233,4 @@ One docs-only improvement per PR during December 2026:
 - [Public reporting app — maintenance checklist](docs/dec-2026-notes/082-public-reporting-app-maintenance-checklist.md) (2026-12-11)
 - [Admin panel — maintenance checklist](docs/dec-2026-notes/083-admin-panel-maintenance-checklist.md) (2026-12-11)
 - [Error boundary — maintenance checklist](docs/dec-2026-notes/084-error-boundary-maintenance-checklist.md) (2026-12-11)
+- [Backend service layer — maintenance checklist](docs/dec-2026-notes/085-backend-service-layer-maintenance-checklist.md) (2026-12-11)
