@@ -90,3 +90,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-11: Add error boundary maintenance checklist note (Dec 2026 docs #084).
 - 2026-12-11: Add backend service layer maintenance checklist note (Dec 2026 docs #085).
 - 2026-12-11: Add duplicate report detection maintenance checklist note (Dec 2026 docs #086).
+- 2026-12-11: Add report escalation rules maintenance checklist note (Dec 2026 docs #087).
