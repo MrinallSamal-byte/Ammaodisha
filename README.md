@@ -157,3 +157,4 @@ One docs-only improvement per PR during December 2026:
 - [Duplicate report detection — operations handbook](docs/dec-2026-notes/006-duplicate-report-detection-operations-handbook.md) (2026-12-01)
 - [Report escalation rules — operations handbook](docs/dec-2026-notes/007-report-escalation-rules-operations-handbook.md) (2026-12-02)
 - [Geolocation helpers — operations handbook](docs/dec-2026-notes/008-geolocation-helpers-operations-handbook.md) (2026-12-02)
+- [Internationalisation service — operations handbook](docs/dec-2026-notes/009-internationalisation-service-operations-handbook.md) (2026-12-02)

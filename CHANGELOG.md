@@ -12,3 +12,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-01: Add duplicate report detection operations handbook note (Dec 2026 docs #006).
 - 2026-12-02: Add report escalation rules operations handbook note (Dec 2026 docs #007).
 - 2026-12-02: Add geolocation helpers operations handbook note (Dec 2026 docs #008).
+- 2026-12-02: Add internationalisation service operations handbook note (Dec 2026 docs #009).
