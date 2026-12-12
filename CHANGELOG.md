@@ -52,3 +52,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-06: Add duplicate report detection accessibility checklist note (Dec 2026 docs #046).
 - 2026-12-06: Add report escalation rules accessibility checklist note (Dec 2026 docs #047).
 - 2026-12-07: Add geolocation helpers accessibility checklist note (Dec 2026 docs #048).
+- 2026-12-07: Add internationalisation service accessibility checklist note (Dec 2026 docs #049).
