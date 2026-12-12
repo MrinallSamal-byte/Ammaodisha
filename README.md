@@ -244,3 +244,4 @@ One docs-only improvement per PR during December 2026:
 - [App limits and constants — maintenance checklist](docs/dec-2026-notes/093-app-limits-and-constants-maintenance-checklist.md) (2026-12-12)
 - [Map markers and coverage — maintenance checklist](docs/dec-2026-notes/094-map-markers-and-coverage-maintenance-checklist.md) (2026-12-12)
 - [Supabase seeding scripts — maintenance checklist](docs/dec-2026-notes/095-supabase-seeding-scripts-maintenance-checklist.md) (2026-12-12)
+- [Supabase health check script — maintenance checklist](docs/dec-2026-notes/096-supabase-health-check-script-maintenance-checklist.md) (2026-12-12)
