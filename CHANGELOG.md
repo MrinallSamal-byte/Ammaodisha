@@ -87,3 +87,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-11: Add map view component maintenance checklist note (Dec 2026 docs #081).
 - 2026-12-11: Add public reporting app maintenance checklist note (Dec 2026 docs #082).
 - 2026-12-11: Add admin panel maintenance checklist note (Dec 2026 docs #083).
+- 2026-12-11: Add error boundary maintenance checklist note (Dec 2026 docs #084).
