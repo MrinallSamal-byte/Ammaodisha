@@ -220,3 +220,4 @@ One docs-only improvement per PR during December 2026:
 - [Internationalisation service — testing notes](docs/dec-2026-notes/069-internationalisation-service-testing-notes.md) (2026-12-09)
 - [My Reports tracking — testing notes](docs/dec-2026-notes/070-my-reports-tracking-testing-notes.md) (2026-12-09)
 - [Report image handling — testing notes](docs/dec-2026-notes/071-report-image-handling-testing-notes.md) (2026-12-09)
+- [Share flows — testing notes](docs/dec-2026-notes/072-share-flows-testing-notes.md) (2026-12-09)
