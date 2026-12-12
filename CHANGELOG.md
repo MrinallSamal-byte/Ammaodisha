@@ -85,3 +85,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-10: Add pwa manifest testing notes note (Dec 2026 docs #079).
 - 2026-12-10: Add playwright end-to-end tests testing notes note (Dec 2026 docs #080).
 - 2026-12-11: Add map view component maintenance checklist note (Dec 2026 docs #081).
+- 2026-12-11: Add public reporting app maintenance checklist note (Dec 2026 docs #082).
