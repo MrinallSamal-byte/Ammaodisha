@@ -222,3 +222,4 @@ One docs-only improvement per PR during December 2026:
 - [Report image handling — testing notes](docs/dec-2026-notes/071-report-image-handling-testing-notes.md) (2026-12-09)
 - [Share flows — testing notes](docs/dec-2026-notes/072-share-flows-testing-notes.md) (2026-12-09)
 - [App limits and constants — testing notes](docs/dec-2026-notes/073-app-limits-and-constants-testing-notes.md) (2026-12-10)
+- [Map markers and coverage — testing notes](docs/dec-2026-notes/074-map-markers-and-coverage-testing-notes.md) (2026-12-10)
