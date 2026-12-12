@@ -196,3 +196,4 @@ One docs-only improvement per PR during December 2026:
 - [Backend service layer — accessibility checklist](docs/dec-2026-notes/045-backend-service-layer-accessibility-checklist.md) (2026-12-06)
 - [Duplicate report detection — accessibility checklist](docs/dec-2026-notes/046-duplicate-report-detection-accessibility-checklist.md) (2026-12-06)
 - [Report escalation rules — accessibility checklist](docs/dec-2026-notes/047-report-escalation-rules-accessibility-checklist.md) (2026-12-06)
+- [Geolocation helpers — accessibility checklist](docs/dec-2026-notes/048-geolocation-helpers-accessibility-checklist.md) (2026-12-07)
