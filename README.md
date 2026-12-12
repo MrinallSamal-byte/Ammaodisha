@@ -159,3 +159,4 @@ One docs-only improvement per PR during December 2026:
 - [Geolocation helpers — operations handbook](docs/dec-2026-notes/008-geolocation-helpers-operations-handbook.md) (2026-12-02)
 - [Internationalisation service — operations handbook](docs/dec-2026-notes/009-internationalisation-service-operations-handbook.md) (2026-12-02)
 - [My Reports tracking — operations handbook](docs/dec-2026-notes/010-my-reports-tracking-operations-handbook.md) (2026-12-02)
+- [Report image handling — operations handbook](docs/dec-2026-notes/011-report-image-handling-operations-handbook.md) (2026-12-02)
