@@ -35,3 +35,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-04: Add internationalisation service troubleshooting guide note (Dec 2026 docs #029).
 - 2026-12-04: Add my reports tracking troubleshooting guide note (Dec 2026 docs #030).
 - 2026-12-05: Add report image handling troubleshooting guide note (Dec 2026 docs #031).
+- 2026-12-05: Add share flows troubleshooting guide note (Dec 2026 docs #032).
