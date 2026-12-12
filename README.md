@@ -242,3 +242,4 @@ One docs-only improvement per PR during December 2026:
 - [Report image handling — maintenance checklist](docs/dec-2026-notes/091-report-image-handling-maintenance-checklist.md) (2026-12-12)
 - [Share flows — maintenance checklist](docs/dec-2026-notes/092-share-flows-maintenance-checklist.md) (2026-12-12)
 - [App limits and constants — maintenance checklist](docs/dec-2026-notes/093-app-limits-and-constants-maintenance-checklist.md) (2026-12-12)
+- [Map markers and coverage — maintenance checklist](docs/dec-2026-notes/094-map-markers-and-coverage-maintenance-checklist.md) (2026-12-12)
