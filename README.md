@@ -202,3 +202,4 @@ One docs-only improvement per PR during December 2026:
 - [Report image handling — accessibility checklist](docs/dec-2026-notes/051-report-image-handling-accessibility-checklist.md) (2026-12-07)
 - [Share flows — accessibility checklist](docs/dec-2026-notes/052-share-flows-accessibility-checklist.md) (2026-12-07)
 - [App limits and constants — accessibility checklist](docs/dec-2026-notes/053-app-limits-and-constants-accessibility-checklist.md) (2026-12-07)
+- [Map markers and coverage — accessibility checklist](docs/dec-2026-notes/054-map-markers-and-coverage-accessibility-checklist.md) (2026-12-07)

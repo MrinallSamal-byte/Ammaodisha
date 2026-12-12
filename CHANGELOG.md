@@ -57,3 +57,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-07: Add report image handling accessibility checklist note (Dec 2026 docs #051).
 - 2026-12-07: Add share flows accessibility checklist note (Dec 2026 docs #052).
 - 2026-12-07: Add app limits and constants accessibility checklist note (Dec 2026 docs #053).
+- 2026-12-07: Add map markers and coverage accessibility checklist note (Dec 2026 docs #054).
