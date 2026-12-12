@@ -168,3 +168,4 @@ One docs-only improvement per PR during December 2026:
 - [Ward and boundary data — operations handbook](docs/dec-2026-notes/017-ward-and-boundary-data-operations-handbook.md) (2026-12-03)
 - [Service worker and PWA cache — operations handbook](docs/dec-2026-notes/018-service-worker-and-pwa-cache-operations-handbook.md) (2026-12-03)
 - [PWA manifest — operations handbook](docs/dec-2026-notes/019-pwa-manifest-operations-handbook.md) (2026-12-03)
+- [Playwright end-to-end tests — operations handbook](docs/dec-2026-notes/020-playwright-end-to-end-tests-operations-handbook.md) (2026-12-03)
