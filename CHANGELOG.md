@@ -99,3 +99,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-12: Add app limits and constants maintenance checklist note (Dec 2026 docs #093).
 - 2026-12-12: Add map markers and coverage maintenance checklist note (Dec 2026 docs #094).
 - 2026-12-12: Add supabase seeding scripts maintenance checklist note (Dec 2026 docs #095).
+- 2026-12-12: Add supabase health check script maintenance checklist note (Dec 2026 docs #096).
