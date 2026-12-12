@@ -29,3 +29,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-04: Add admin panel troubleshooting guide note (Dec 2026 docs #023).
 - 2026-12-04: Add error boundary troubleshooting guide note (Dec 2026 docs #024).
 - 2026-12-04: Add backend service layer troubleshooting guide note (Dec 2026 docs #025).
+- 2026-12-04: Add duplicate report detection troubleshooting guide note (Dec 2026 docs #026).
