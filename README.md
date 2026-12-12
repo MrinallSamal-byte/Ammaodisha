@@ -163,3 +163,4 @@ One docs-only improvement per PR during December 2026:
 - [Share flows — operations handbook](docs/dec-2026-notes/012-share-flows-operations-handbook.md) (2026-12-02)
 - [App limits and constants — operations handbook](docs/dec-2026-notes/013-app-limits-and-constants-operations-handbook.md) (2026-12-02)
 - [Map markers and coverage — operations handbook](docs/dec-2026-notes/014-map-markers-and-coverage-operations-handbook.md) (2026-12-02)
+- [Supabase seeding scripts — operations handbook](docs/dec-2026-notes/015-supabase-seeding-scripts-operations-handbook.md) (2026-12-03)
