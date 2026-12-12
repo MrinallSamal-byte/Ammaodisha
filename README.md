@@ -179,3 +179,4 @@ One docs-only improvement per PR during December 2026:
 - [Geolocation helpers — troubleshooting guide](docs/dec-2026-notes/028-geolocation-helpers-troubleshooting-guide.md) (2026-12-04)
 - [Internationalisation service — troubleshooting guide](docs/dec-2026-notes/029-internationalisation-service-troubleshooting-guide.md) (2026-12-04)
 - [My Reports tracking — troubleshooting guide](docs/dec-2026-notes/030-my-reports-tracking-troubleshooting-guide.md) (2026-12-04)
+- [Report image handling — troubleshooting guide](docs/dec-2026-notes/031-report-image-handling-troubleshooting-guide.md) (2026-12-05)
