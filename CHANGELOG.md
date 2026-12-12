@@ -63,3 +63,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-08: Add ward and boundary data accessibility checklist note (Dec 2026 docs #057).
 - 2026-12-08: Add service worker and pwa cache accessibility checklist note (Dec 2026 docs #058).
 - 2026-12-08: Add pwa manifest accessibility checklist note (Dec 2026 docs #059).
+- 2026-12-08: Add playwright end-to-end tests accessibility checklist note (Dec 2026 docs #060).
