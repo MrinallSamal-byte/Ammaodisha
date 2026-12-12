@@ -193,3 +193,4 @@ One docs-only improvement per PR during December 2026:
 - [Public reporting app — accessibility checklist](docs/dec-2026-notes/042-public-reporting-app-accessibility-checklist.md) (2026-12-06)
 - [Admin panel — accessibility checklist](docs/dec-2026-notes/043-admin-panel-accessibility-checklist.md) (2026-12-06)
 - [Error boundary — accessibility checklist](docs/dec-2026-notes/044-error-boundary-accessibility-checklist.md) (2026-12-06)
+- [Backend service layer — accessibility checklist](docs/dec-2026-notes/045-backend-service-layer-accessibility-checklist.md) (2026-12-06)
