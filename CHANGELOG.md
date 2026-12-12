@@ -38,3 +38,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-05: Add share flows troubleshooting guide note (Dec 2026 docs #032).
 - 2026-12-05: Add app limits and constants troubleshooting guide note (Dec 2026 docs #033).
 - 2026-12-05: Add map markers and coverage troubleshooting guide note (Dec 2026 docs #034).
+- 2026-12-05: Add supabase seeding scripts troubleshooting guide note (Dec 2026 docs #035).
