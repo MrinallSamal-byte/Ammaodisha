@@ -229,3 +229,4 @@ One docs-only improvement per PR during December 2026:
 - [Service worker and PWA cache — testing notes](docs/dec-2026-notes/078-service-worker-and-pwa-cache-testing-notes.md) (2026-12-10)
 - [PWA manifest — testing notes](docs/dec-2026-notes/079-pwa-manifest-testing-notes.md) (2026-12-10)
 - [Playwright end-to-end tests — testing notes](docs/dec-2026-notes/080-playwright-end-to-end-tests-testing-notes.md) (2026-12-10)
+- [Map view component — maintenance checklist](docs/dec-2026-notes/081-map-view-component-maintenance-checklist.md) (2026-12-11)
