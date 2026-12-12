@@ -237,3 +237,4 @@ One docs-only improvement per PR during December 2026:
 - [Duplicate report detection — maintenance checklist](docs/dec-2026-notes/086-duplicate-report-detection-maintenance-checklist.md) (2026-12-11)
 - [Report escalation rules — maintenance checklist](docs/dec-2026-notes/087-report-escalation-rules-maintenance-checklist.md) (2026-12-11)
 - [Geolocation helpers — maintenance checklist](docs/dec-2026-notes/088-geolocation-helpers-maintenance-checklist.md) (2026-12-11)
+- [Internationalisation service — maintenance checklist](docs/dec-2026-notes/089-internationalisation-service-maintenance-checklist.md) (2026-12-12)
