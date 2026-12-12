@@ -218,3 +218,4 @@ One docs-only improvement per PR during December 2026:
 - [Report escalation rules — testing notes](docs/dec-2026-notes/067-report-escalation-rules-testing-notes.md) (2026-12-09)
 - [Geolocation helpers — testing notes](docs/dec-2026-notes/068-geolocation-helpers-testing-notes.md) (2026-12-09)
 - [Internationalisation service — testing notes](docs/dec-2026-notes/069-internationalisation-service-testing-notes.md) (2026-12-09)
+- [My Reports tracking — testing notes](docs/dec-2026-notes/070-my-reports-tracking-testing-notes.md) (2026-12-09)
