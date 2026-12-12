@@ -8,3 +8,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-01: Add public reporting app operations handbook note (Dec 2026 docs #002).
 - 2026-12-01: Add admin panel operations handbook note (Dec 2026 docs #003).
 - 2026-12-01: Add error boundary operations handbook note (Dec 2026 docs #004).
+- 2026-12-01: Add backend service layer operations handbook note (Dec 2026 docs #005).
