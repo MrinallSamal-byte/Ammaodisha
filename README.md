@@ -238,3 +238,4 @@ One docs-only improvement per PR during December 2026:
 - [Report escalation rules — maintenance checklist](docs/dec-2026-notes/087-report-escalation-rules-maintenance-checklist.md) (2026-12-11)
 - [Geolocation helpers — maintenance checklist](docs/dec-2026-notes/088-geolocation-helpers-maintenance-checklist.md) (2026-12-11)
 - [Internationalisation service — maintenance checklist](docs/dec-2026-notes/089-internationalisation-service-maintenance-checklist.md) (2026-12-12)
+- [My Reports tracking — maintenance checklist](docs/dec-2026-notes/090-my-reports-tracking-maintenance-checklist.md) (2026-12-12)
