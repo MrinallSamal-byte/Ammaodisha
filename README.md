@@ -246,3 +246,4 @@ One docs-only improvement per PR during December 2026:
 - [Supabase seeding scripts — maintenance checklist](docs/dec-2026-notes/095-supabase-seeding-scripts-maintenance-checklist.md) (2026-12-12)
 - [Supabase health check script — maintenance checklist](docs/dec-2026-notes/096-supabase-health-check-script-maintenance-checklist.md) (2026-12-12)
 - [Ward and boundary data — maintenance checklist](docs/dec-2026-notes/097-ward-and-boundary-data-maintenance-checklist.md) (2026-12-13)
+- [Service worker and PWA cache — maintenance checklist](docs/dec-2026-notes/098-service-worker-and-pwa-cache-maintenance-checklist.md) (2026-12-13)

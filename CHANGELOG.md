@@ -101,3 +101,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-12: Add supabase seeding scripts maintenance checklist note (Dec 2026 docs #095).
 - 2026-12-12: Add supabase health check script maintenance checklist note (Dec 2026 docs #096).
 - 2026-12-13: Add ward and boundary data maintenance checklist note (Dec 2026 docs #097).
+- 2026-12-13: Add service worker and pwa cache maintenance checklist note (Dec 2026 docs #098).
