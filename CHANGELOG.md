@@ -94,3 +94,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-11: Add geolocation helpers maintenance checklist note (Dec 2026 docs #088).
 - 2026-12-12: Add internationalisation service maintenance checklist note (Dec 2026 docs #089).
 - 2026-12-12: Add my reports tracking maintenance checklist note (Dec 2026 docs #090).
+- 2026-12-12: Add report image handling maintenance checklist note (Dec 2026 docs #091).
