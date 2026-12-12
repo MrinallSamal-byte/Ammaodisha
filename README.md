@@ -241,3 +241,4 @@ One docs-only improvement per PR during December 2026:
 - [My Reports tracking — maintenance checklist](docs/dec-2026-notes/090-my-reports-tracking-maintenance-checklist.md) (2026-12-12)
 - [Report image handling — maintenance checklist](docs/dec-2026-notes/091-report-image-handling-maintenance-checklist.md) (2026-12-12)
 - [Share flows — maintenance checklist](docs/dec-2026-notes/092-share-flows-maintenance-checklist.md) (2026-12-12)
+- [App limits and constants — maintenance checklist](docs/dec-2026-notes/093-app-limits-and-constants-maintenance-checklist.md) (2026-12-12)
