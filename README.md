@@ -150,3 +150,4 @@ Security vulnerabilities: please follow [SECURITY.md](SECURITY.md) — do not op
 One docs-only improvement per PR during December 2026:
 
 - [Map view component — operations handbook](docs/dec-2026-notes/001-map-view-component-operations-handbook.md) (2026-12-01)
+- [Public reporting app — operations handbook](docs/dec-2026-notes/002-public-reporting-app-operations-handbook.md) (2026-12-01)

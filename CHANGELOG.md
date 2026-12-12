@@ -5,3 +5,4 @@
 Documentation improvement series (docs-only PRs). Each entry is one merged PR from this series.
 
 - 2026-12-01: Add map view component operations handbook note (Dec 2026 docs #001).
+- 2026-12-01: Add public reporting app operations handbook note (Dec 2026 docs #002).
