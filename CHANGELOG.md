@@ -80,3 +80,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-10: Add map markers and coverage testing notes note (Dec 2026 docs #074).
 - 2026-12-10: Add supabase seeding scripts testing notes note (Dec 2026 docs #075).
 - 2026-12-10: Add supabase health check script testing notes note (Dec 2026 docs #076).
+- 2026-12-10: Add ward and boundary data testing notes note (Dec 2026 docs #077).

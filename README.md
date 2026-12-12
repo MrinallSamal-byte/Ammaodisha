@@ -225,3 +225,4 @@ One docs-only improvement per PR during December 2026:
 - [Map markers and coverage — testing notes](docs/dec-2026-notes/074-map-markers-and-coverage-testing-notes.md) (2026-12-10)
 - [Supabase seeding scripts — testing notes](docs/dec-2026-notes/075-supabase-seeding-scripts-testing-notes.md) (2026-12-10)
 - [Supabase health check script — testing notes](docs/dec-2026-notes/076-supabase-health-check-script-testing-notes.md) (2026-12-10)
+- [Ward and boundary data — testing notes](docs/dec-2026-notes/077-ward-and-boundary-data-testing-notes.md) (2026-12-10)
