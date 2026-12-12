@@ -69,3 +69,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-08: Add admin panel testing notes note (Dec 2026 docs #063).
 - 2026-12-09: Add error boundary testing notes note (Dec 2026 docs #064).
 - 2026-12-09: Add backend service layer testing notes note (Dec 2026 docs #065).
+- 2026-12-09: Add duplicate report detection testing notes note (Dec 2026 docs #066).
