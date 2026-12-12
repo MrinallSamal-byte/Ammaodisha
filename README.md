@@ -187,3 +187,4 @@ One docs-only improvement per PR during December 2026:
 - [Supabase health check script — troubleshooting guide](docs/dec-2026-notes/036-supabase-health-check-script-troubleshooting-guide.md) (2026-12-05)
 - [Ward and boundary data — troubleshooting guide](docs/dec-2026-notes/037-ward-and-boundary-data-troubleshooting-guide.md) (2026-12-05)
 - [Service worker and PWA cache — troubleshooting guide](docs/dec-2026-notes/038-service-worker-and-pwa-cache-troubleshooting-guide.md) (2026-12-05)
+- [PWA manifest — troubleshooting guide](docs/dec-2026-notes/039-pwa-manifest-troubleshooting-guide.md) (2026-12-05)
