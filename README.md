@@ -191,3 +191,4 @@ One docs-only improvement per PR during December 2026:
 - [Playwright end-to-end tests — troubleshooting guide](docs/dec-2026-notes/040-playwright-end-to-end-tests-troubleshooting-guide.md) (2026-12-06)
 - [Map view component — accessibility checklist](docs/dec-2026-notes/041-map-view-component-accessibility-checklist.md) (2026-12-06)
 - [Public reporting app — accessibility checklist](docs/dec-2026-notes/042-public-reporting-app-accessibility-checklist.md) (2026-12-06)
+- [Admin panel — accessibility checklist](docs/dec-2026-notes/043-admin-panel-accessibility-checklist.md) (2026-12-06)
