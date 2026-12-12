@@ -26,3 +26,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-03: Add playwright end-to-end tests operations handbook note (Dec 2026 docs #020).
 - 2026-12-03: Add map view component troubleshooting guide note (Dec 2026 docs #021).
 - 2026-12-03: Add public reporting app troubleshooting guide note (Dec 2026 docs #022).
+- 2026-12-04: Add admin panel troubleshooting guide note (Dec 2026 docs #023).
