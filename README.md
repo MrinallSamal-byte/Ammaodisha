@@ -248,3 +248,4 @@ One docs-only improvement per PR during December 2026:
 - [Ward and boundary data — maintenance checklist](docs/dec-2026-notes/097-ward-and-boundary-data-maintenance-checklist.md) (2026-12-13)
 - [Service worker and PWA cache — maintenance checklist](docs/dec-2026-notes/098-service-worker-and-pwa-cache-maintenance-checklist.md) (2026-12-13)
 - [PWA manifest — maintenance checklist](docs/dec-2026-notes/099-pwa-manifest-maintenance-checklist.md) (2026-12-13)
+- [Playwright end-to-end tests — maintenance checklist](docs/dec-2026-notes/100-playwright-end-to-end-tests-maintenance-checklist.md) (2026-12-13)
