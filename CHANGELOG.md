@@ -103,3 +103,4 @@ Documentation improvement series (docs-only PRs). Each entry is one merged PR fr
 - 2026-12-13: Add ward and boundary data maintenance checklist note (Dec 2026 docs #097).
 - 2026-12-13: Add service worker and pwa cache maintenance checklist note (Dec 2026 docs #098).
 - 2026-12-13: Add pwa manifest maintenance checklist note (Dec 2026 docs #099).
+- 2026-12-13: Add playwright end-to-end tests maintenance checklist note (Dec 2026 docs #100).
